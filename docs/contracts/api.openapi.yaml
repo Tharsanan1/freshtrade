@@ -1,0 +1,1346 @@
+openapi: 3.1.0
+info:
+  title: FreeSandhai API
+  version: 0.1.0
+  description: Cloudflare Worker API for seller, buyer, and transporter marketplace flows.
+servers:
+  - url: /api
+security:
+  - sessionAuth: []
+components:
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: session_token
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - UNAUTHENTICATED
+                - FORBIDDEN
+                - NOT_FOUND
+                - VALIDATION_ERROR
+                - CONFLICT
+                - RATE_LIMITED
+                - INTERNAL_ERROR
+            message:
+              type: string
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+    PageMeta:
+      type: object
+      required: [page, page_size, total, has_next]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        has_next:
+          type: boolean
+    Product:
+      type: object
+      required: [id, slug, name_en, default_unit, status]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_si:
+          type: [string, 'null']
+        name_ta:
+          type: [string, 'null']
+        default_unit:
+          type: string
+        status:
+          type: string
+          enum: [active, inactive]
+    User:
+      type: object
+      required: [id, email, display_name, avatar_url, preferred_language]
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        avatar_url:
+          type: [string, 'null']
+        preferred_language:
+          type: string
+    ContactChannelSettings:
+      type: object
+      required: [value, marketplace_visible]
+      properties:
+        value:
+          type: string
+          pattern: '^\+94[0-9]{9}$'
+        marketplace_visible:
+          type: boolean
+    ContactChannelInput:
+      type: object
+      required: [value, marketplace_visible]
+      properties:
+        value:
+          type: string
+          minLength: 10
+          maxLength: 24
+          pattern: '^(?:0|\+?94)[0-9 ()-]+$'
+          examples: ['077 123 4567', '+94 (77) 123-4567']
+        marketplace_visible:
+          type: boolean
+    ContactSettings:
+      type: object
+      required: [account_email, email_visible, phone, whatsapp]
+      properties:
+        account_email:
+          type: string
+          format: email
+          readOnly: true
+        email_visible:
+          type: boolean
+        phone:
+          oneOf:
+            - $ref: '#/components/schemas/ContactChannelSettings'
+            - type: 'null'
+        whatsapp:
+          oneOf:
+            - $ref: '#/components/schemas/ContactChannelSettings'
+            - type: 'null'
+    ContactSettingsUpdate:
+      type: object
+      required: [email_visible, phone, whatsapp]
+      additionalProperties: false
+      properties:
+        email_visible:
+          type: boolean
+        phone:
+          oneOf:
+            - $ref: '#/components/schemas/ContactChannelInput'
+            - type: 'null'
+        whatsapp:
+          oneOf:
+            - $ref: '#/components/schemas/ContactChannelInput'
+            - type: 'null'
+    ContactReveal:
+      type: object
+      required: [owner, contacts, revealed_at]
+      properties:
+        owner:
+          type: object
+          required: [id, display_name, email]
+          properties:
+            id:
+              type: string
+            display_name:
+              type: string
+            email:
+              type: [string, 'null']
+              format: email
+        contacts:
+          type: array
+          items:
+            type: object
+            required: [kind, label, value]
+            properties:
+              kind:
+                type: string
+              label:
+                type: [string, 'null']
+              value:
+                type: string
+        revealed_at:
+          type: string
+          format: date-time
+    AuthConfig:
+      type: object
+      required: [google_enabled, dev_auth_enabled]
+      properties:
+        google_enabled:
+          type: boolean
+        dev_auth_enabled:
+          type: boolean
+    DsDivision:
+      type: object
+      required: [id, district_id, name_en]
+      properties:
+        id:
+          type: string
+        official_code:
+          type: [string, 'null']
+        district_id:
+          type: string
+        name_en:
+          type: string
+        name_si:
+          type: [string, 'null']
+        name_ta:
+          type: [string, 'null']
+        centroid_lat:
+          type: [number, 'null']
+        centroid_lng:
+          type: [number, 'null']
+    ListingStatus:
+      type: string
+      enum: [draft, published, paused, fulfilled, expired, cancelled, deleted]
+    SellOffer:
+      type: object
+      required:
+        - id
+        - seller_user_id
+        - product_id
+        - quantity_available
+        - quantity_unit
+        - min_price_lkr_cents
+        - available_from
+        - available_to
+        - origin_ds_id
+        - delivery_ds_ids
+        - status
+      properties:
+        id:
+          type: string
+        seller_user_id:
+          type: string
+        product_id:
+          type: string
+        title:
+          type: [string, 'null']
+        quantity_available:
+          type: number
+          exclusiveMinimum: 0
+        quantity_unit:
+          type: string
+        min_price_lkr_cents:
+          type: integer
+          minimum: 0
+        available_from:
+          type: string
+          format: date
+        available_to:
+          type: string
+          format: date
+        origin_ds_id:
+          type: string
+        delivery_ds_ids:
+          type: array
+          items:
+            type: string
+        notes:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/ListingStatus'
+    SellOfferInput:
+      type: object
+      required:
+        - product_id
+        - quantity_available
+        - quantity_unit
+        - min_price_lkr_cents
+        - available_from
+        - available_to
+        - origin_ds_id
+        - delivery_ds_ids
+      properties:
+        product_id:
+          type: string
+        title:
+          type: [string, 'null']
+        quantity_available:
+          type: number
+          exclusiveMinimum: 0
+        quantity_unit:
+          type: string
+        min_price_lkr_cents:
+          type: integer
+          minimum: 0
+        available_from:
+          type: string
+          format: date
+        available_to:
+          type: string
+          format: date
+        origin_ds_id:
+          type: string
+        delivery_ds_ids:
+          type: array
+          items:
+            type: string
+          uniqueItems: true
+        notes:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [draft, published]
+          default: draft
+    BuyRequest:
+      type: object
+      required:
+        - id
+        - buyer_user_id
+        - product_id
+        - quantity_required
+        - quantity_unit
+        - max_price_lkr_cents
+        - needed_from
+        - needed_to
+        - collection_ds_ids
+        - acceptable_varieties
+        - status
+      properties:
+        id:
+          type: string
+        buyer_user_id:
+          type: string
+        product_id:
+          type: string
+        title:
+          type: [string, 'null']
+        quantity_required:
+          type: number
+          exclusiveMinimum: 0
+        quantity_unit:
+          type: string
+        max_price_lkr_cents:
+          type: integer
+          minimum: 0
+        needed_from:
+          type: string
+          format: date
+        needed_to:
+          type: string
+          format: date
+        collection_ds_ids:
+          type: array
+          items:
+            type: string
+        acceptable_varieties:
+          type: array
+          items:
+            type: string
+        notes:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/ListingStatus'
+    BuyRequestInput:
+      type: object
+      required:
+        - product_id
+        - quantity_required
+        - quantity_unit
+        - max_price_lkr_cents
+        - needed_from
+        - needed_to
+        - collection_ds_ids
+      properties:
+        product_id:
+          type: string
+        title:
+          type: [string, 'null']
+        quantity_required:
+          type: number
+          exclusiveMinimum: 0
+        quantity_unit:
+          type: string
+        max_price_lkr_cents:
+          type: integer
+          minimum: 0
+        needed_from:
+          type: string
+          format: date
+        needed_to:
+          type: string
+          format: date
+        collection_ds_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          uniqueItems: true
+        notes:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [draft, published]
+          default: draft
+    TransportService:
+      type: object
+      required:
+        - id
+        - transporter_user_id
+        - title
+        - schedule_type
+        - active_from
+        - active_to
+        - directionality
+        - pickup_ds_ids
+        - dropoff_ds_ids
+        - via_ds_ids
+        - status
+      properties:
+        id:
+          type: string
+        transporter_user_id:
+          type: string
+        title:
+          type: string
+        schedule_type:
+          type: string
+          enum: [date_range, weekly_recurring]
+        active_from:
+          type: string
+          format: date
+        active_to:
+          type: string
+          format: date
+        weekday_mask:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 127
+        directionality:
+          type: string
+          enum: [one_way, bidirectional]
+        pickup_ds_ids:
+          type: array
+          items:
+            type: string
+        dropoff_ds_ids:
+          type: array
+          items:
+            type: string
+        via_ds_ids:
+          type: array
+          items:
+            type: string
+        notes:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/ListingStatus'
+    TransportServiceInput:
+      type: object
+      required:
+        - title
+        - schedule_type
+        - active_from
+        - active_to
+        - directionality
+        - pickup_ds_ids
+        - dropoff_ds_ids
+        - via_ds_ids
+      properties:
+        title:
+          type: string
+          minLength: 1
+        schedule_type:
+          type: string
+          enum: [date_range, weekly_recurring]
+        active_from:
+          type: string
+          format: date
+        active_to:
+          type: string
+          format: date
+        weekday_mask:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 127
+        directionality:
+          type: string
+          enum: [one_way, bidirectional]
+        pickup_ds_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          uniqueItems: true
+        dropoff_ds_ids:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          uniqueItems: true
+        via_ds_ids:
+          type: array
+          items:
+            type: string
+          uniqueItems: true
+        notes:
+          type: [string, 'null']
+        status:
+          type: string
+          enum: [draft, published]
+          default: draft
+    SellOfferRenewInput:
+      type: object
+      description: >
+        Renew an expired seller offer with a new date range. Both fields are
+        required. New start must be >= today (Asia/Colombo calendar); end >=
+        start. Allowed only when the persisted/effective offer is expired,
+        including a stale published or paused row whose inclusive end date is
+        before today. Returns the full SellOffer including delivery_ds_ids.
+      required: [available_from, available_to]
+      additionalProperties: false
+      properties:
+        available_from:
+          type: string
+          format: date
+        available_to:
+          type: string
+          format: date
+    BuyRequestRenewInput:
+      type: object
+      description: >
+        Renew an expired buyer request with a new date range. Both fields are
+        required. New start must be >= today (Asia/Colombo calendar); end >=
+        start. Allowed only when the persisted/effective request is expired,
+        including a stale published or paused row whose inclusive end date is
+        before today. Returns the full BuyRequest including collection_ds_ids
+        and acceptable_varieties.
+      required: [needed_from, needed_to]
+      additionalProperties: false
+      properties:
+        needed_from:
+          type: string
+          format: date
+        needed_to:
+          type: string
+          format: date
+    TransportServiceRenewInput:
+      type: object
+      description: >
+        Renew an expired transport service with a new active date range. Both
+        fields are required. New start must be >= today (Asia/Colombo calendar);
+        end >= start. Allowed only when the persisted/effective service is
+        expired, including a stale published or paused row whose inclusive end
+        date is before today. Returns the full TransportService including
+        pickup_ds_ids, dropoff_ds_ids, and via_ds_ids.
+      required: [active_from, active_to]
+      additionalProperties: false
+      properties:
+        active_from:
+          type: string
+          format: date
+        active_to:
+          type: string
+          format: date
+    MatchingReport:
+      type: object
+      description: See matching-report.schema.json for the authoritative JSON Schema.
+      additionalProperties: true
+paths:
+  /health:
+    get:
+      security: []
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+  /me:
+    get:
+      summary: Get current authenticated user
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /session:
+    get:
+      security: []
+      summary: Get optional current session user
+      responses:
+        '200':
+          description: Current user or null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    anyOf:
+                      - $ref: '#/components/schemas/User'
+                      - type: 'null'
+  /auth/config:
+    get:
+      security: []
+      summary: Get available authentication methods for this environment
+      responses:
+        '200':
+          description: Authentication capability flags
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuthConfig'
+  /auth/google/start:
+    get:
+      security: []
+      summary: Start Google OAuth sign-in
+      parameters:
+        - in: query
+          name: redirect_to
+          schema:
+            type: string
+          description: Relative path to return to after successful sign-in.
+      responses:
+        '302':
+          description: Redirects to Google OAuth consent
+        '503':
+          description: Google OAuth is not configured
+  /auth/google/callback:
+    get:
+      security: []
+      summary: Complete Google OAuth sign-in
+      parameters:
+        - in: query
+          name: state
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: code
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Creates a session cookie and redirects to the original relative path
+        '400':
+          description: Missing state or code
+        '403':
+          description: Invalid state or unverified Google email
+  /dev/login:
+    post:
+      security: []
+      summary: Local and test-only development login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id:
+                  type: string
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+        '403':
+          description: Disabled outside local and test environments
+  /auth/logout:
+    post:
+      summary: Log out current user
+      responses:
+        '200':
+          description: Logged out
+  /products:
+    get:
+      security: []
+      summary: List products
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [active, inactive]
+      responses:
+        '200':
+          description: Products
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Product'
+  /geo/ds-divisions:
+    get:
+      security: []
+      summary: List DS division metadata
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: district_id
+          schema:
+            type: string
+        - in: query
+          name: province_id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: DS divisions
+  /geo/ds-divisions.geojson:
+    get:
+      security: []
+      summary: Get simplified DS division GeoJSON
+      responses:
+        '200':
+          description: GeoJSON
+  /seller/offers:
+    get:
+      summary: List current user's seller offers
+      parameters:
+        - in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/ListingStatus'
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Seller offers
+    post:
+      summary: Create seller offer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SellOfferInput'
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: Validation error
+  /seller/offers/{offer_id}:
+    get:
+      summary: Get seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Seller offer
+    patch:
+      summary: Update seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SellOfferInput'
+      responses:
+        '200':
+          description: Updated
+    delete:
+      summary: Soft delete seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted; the offer is no longer visible or restorable by the owner
+        '403':
+          description: Current user does not own the offer
+        '404':
+          description: Offer does not exist or was already deleted
+  /seller/offers/{offer_id}/publish:
+    post:
+      summary: Publish seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Published
+        '409':
+          description: Offer is not a draft; use pause, resume, or renew for its current state
+  /seller/offers/{offer_id}/pause:
+    post:
+      summary: Pause seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paused
+        '409':
+          description: Offer is not currently published
+  /seller/offers/{offer_id}/unpause:
+    post:
+      summary: Resume seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resumed and published
+        '400':
+          description: End date is before today; cannot resume a stale range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Offer is not currently paused; expired offers must use renew
+  /seller/offers/{offer_id}/renew:
+    post:
+      summary: Renew an expired seller offer with a new date range
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SellOfferRenewInput'
+      responses:
+        '200':
+          description: Renewed and published; returns the full seller offer including delivery_ds_ids
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SellOffer'
+        '400':
+          description: Invalid renewal dates (missing, start before today, or end before start)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current user does not own the offer
+        '404':
+          description: Offer does not exist
+        '409':
+          description: Offer is not expired (current, draft, cancelled, fulfilled, or deleted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /seller/offers/{offer_id}/matches:
+    get:
+      summary: Find product-relevant buyer requests for a seller offer
+      parameters:
+        - in: path
+          name: offer_id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Match results
+        '409':
+          description: Source offer is paused, expired, stale, or otherwise not published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /buyer/requests:
+    get:
+      summary: List current user's buyer requests
+      responses:
+        '200':
+          description: Buyer requests
+    post:
+      summary: Create buyer request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuyRequestInput'
+      responses:
+        '201':
+          description: Created
+  /buyer/requests/{request_id}:
+    get:
+      summary: Get buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Buyer request
+    patch:
+      summary: Update buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuyRequestInput'
+      responses:
+        '200':
+          description: Updated
+    delete:
+      summary: Soft delete buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted; the request is no longer visible or restorable by the owner
+        '403':
+          description: Current user does not own the request
+        '404':
+          description: Request does not exist or was already deleted
+  /buyer/requests/{request_id}/publish:
+    post:
+      summary: Publish buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Published
+        '409':
+          description: Request is not a draft; use pause, resume, or renew for its current state
+  /buyer/requests/{request_id}/pause:
+    post:
+      summary: Pause buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paused
+        '409':
+          description: Request is not currently published
+  /buyer/requests/{request_id}/unpause:
+    post:
+      summary: Resume buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resumed and published
+        '400':
+          description: End date is before today; cannot resume a stale range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Request is not currently paused; expired requests must use renew
+  /buyer/requests/{request_id}/renew:
+    post:
+      summary: Renew an expired buyer request with a new date range
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuyRequestRenewInput'
+      responses:
+        '200':
+          description: Renewed and published; returns the full buyer request including collection_ds_ids and acceptable_varieties
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BuyRequest'
+        '400':
+          description: Invalid renewal dates (missing, start before today, or end before start)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current user does not own the request
+        '404':
+          description: Request does not exist
+        '409':
+          description: Request is not expired (current, draft, cancelled, fulfilled, or deleted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /buyer/requests/{request_id}/matches:
+    get:
+      summary: Find product-relevant seller offers for a buyer request
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Match results
+        '409':
+          description: Source request is paused, expired, stale, or otherwise not published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /transporter/services:
+    get:
+      summary: List current user's transport services
+      responses:
+        '200':
+          description: Transport services
+    post:
+      summary: Create transport service
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransportServiceInput'
+      responses:
+        '201':
+          description: Created
+  /transporter/services/{service_id}:
+    get:
+      summary: Get transport service
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Transport service
+    patch:
+      summary: Update transport service
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransportServiceInput'
+      responses:
+        '200':
+          description: Updated
+    delete:
+      summary: Soft delete transport service
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted; the service is no longer visible or restorable by the owner
+        '403':
+          description: Current user does not own the service
+        '404':
+          description: Service does not exist or was already deleted
+  /transporter/services/{service_id}/publish:
+    post:
+      summary: Publish transport service
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Published
+        '409':
+          description: Service is not a draft; use pause, resume, or renew for its current state
+  /transporter/services/{service_id}/pause:
+    post:
+      summary: Pause transport service
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paused
+        '409':
+          description: Service is not currently published
+  /transporter/services/{service_id}/unpause:
+    post:
+      summary: Resume transport service
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resumed and published
+        '400':
+          description: Active to date is before today; cannot resume a stale range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Service is not currently paused; expired services must use renew
+  /transporter/services/{service_id}/renew:
+    post:
+      summary: Renew an expired transport service with a new active date range
+      parameters:
+        - in: path
+          name: service_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransportServiceRenewInput'
+      responses:
+        '200':
+          description: Renewed and published; returns the full transport service including pickup_ds_ids, dropoff_ds_ids, and via_ds_ids
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TransportService'
+        '400':
+          description: Invalid renewal dates (missing, start before today, or end before start)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Current user does not own the service
+        '404':
+          description: Service does not exist
+        '409':
+          description: Service is not expired (current, draft, cancelled, fulfilled, or deleted)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /me/contact-settings:
+    get:
+      summary: Get the signed-in account's marketplace contact settings
+      responses:
+        '200':
+          description: Complete contact settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactSettings'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Replace the signed-in account's marketplace contact settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactSettingsUpdate'
+      responses:
+        '200':
+          description: Saved contact settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactSettings'
+        '400':
+          description: Invalid contact settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /contact-reveals:
+    post:
+      summary: Reveal allowed contact methods for a visible target
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_type, target_id]
+              properties:
+                target_type:
+                  type: string
+                  enum: [sell_offer, buy_request, transport_service]
+                target_id:
+                  type: string
+      responses:
+        '200':
+          description: Contact methods
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ContactReveal'
+        '401':
+          description: Authentication required
+        '403':
+          description: The target belongs to the current user
+        '404':
+          description: Published target not found

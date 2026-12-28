@@ -1,0 +1,140 @@
+version: 1
+name: FreeSandhai Quality Gates Contract
+status: mandatory
+rules:
+  product_requirement: Testing and deployment automation are hard product contracts.
+  pull_request_gate: Every pull request targeting main must run and pass all required quality jobs.
+  merge_blocking: Pull requests must not be mergeable while any required quality job is failing.
+  main_deployment: Every merge to main must automatically trigger production deployment.
+  no_secret_leakage: Pull request workflows must not use production secrets.
+local_testing:
+  status: mandatory
+  description: Local development and testing are hard product contracts.
+  requirements:
+    - Local Worker dev server runnable without production Cloudflare access
+    - Local Vite frontend dev server runnable without production Cloudflare access
+    - Local D1 database with migrations applied locally
+    - Deterministic local seed data for development and tests
+    - All unit, integration, UI, and E2E tests runnable locally
+    - E2E tests start local API and local web server as part of test run
+    - PR workflows must not use production Cloudflare secrets
+
+required_scripts:
+  - npm run lint
+  - npm run format:check
+  - npm run typecheck
+  - npm run build
+  - npm run contracts:check
+  - npm run security:audit
+  - npm run test:unit
+  - npm run test:integration
+  - npm run test:ui
+  - npm run test:e2e
+  - npm run test:coverage
+  - npm run test:ci
+coverage:
+  overall_lines_min_percent: 80
+  overall_branches_min_percent: 75
+  matching_engine_lines_min_percent: 95
+  matching_engine_branches_min_percent: 90
+pull_request_workflow:
+  path: .github/workflows/pr-quality-gate.yml
+  trigger:
+    event: pull_request
+    branches:
+      - main
+  required_jobs:
+    - contracts
+    - security-audit
+    - lint
+    - typecheck
+    - build
+    - unit-tests
+    - integration-tests
+    - ui-tests
+    - e2e-tests
+  forbidden:
+    - production_secrets
+production_deployment_workflow:
+  path: .github/workflows/deploy-production.yml
+  trigger:
+    event: push
+    branches:
+      - main
+  required_jobs:
+    - deployment-config
+    - predeploy-quality
+    - deploy-production
+    - post-deploy-smoke
+  required_steps:
+    - validate production configuration
+    - install dependencies from lockfile
+    - run build
+    - run typecheck
+    - run contract checks
+    - apply production D1 migrations
+    - deploy Cloudflare Worker
+    - deploy Cloudflare Pages frontend
+    - run production smoke checks
+  required_secrets:
+    - CLOUDFLARE_API_TOKEN
+    - CLOUDFLARE_ACCOUNT_ID
+    - CLOUDFLARE_D1_DATABASE_ID
+    - CLOUDFLARE_PAGES_PROJECT_NAME
+    - CLOUDFLARE_WORKER_NAME
+    - GOOGLE_CLIENT_ID
+    - GOOGLE_CLIENT_SECRET
+    - GOOGLE_REDIRECT_URI
+    - PRODUCTION_BASE_URL
+workflow_templates:
+  pr_quality_gate: docs/contracts/github-actions/pr-quality-gate.template.yml
+  deploy_production: docs/contracts/github-actions/deploy-production.template.yml
+branch_protection:
+  branch: main
+  required:
+    - pull request before merge
+    - status checks before merge
+    - branch up to date before merge
+    - pr-quality-gate required jobs
+    - no force pushes
+    - no branch deletion
+test_layers:
+  unit:
+    command: npm run test:unit
+    required_focus:
+      - matching engine
+      - price compatibility
+      - date compatibility
+      - quantity compatibility
+      - location compatibility
+      - transporter compatibility
+      - validation helpers
+  integration:
+    command: npm run test:integration
+    required_focus:
+      - D1 migrations
+      - Worker API routes
+      - auth middleware
+      - repositories
+      - publish validation
+      - match endpoints
+  ui:
+    command: npm run test:ui
+    required_focus:
+      - role switcher
+      - forms
+      - compatibility cards
+      - map selector fallback
+      - loading and error states
+  e2e:
+    command: npm run test:e2e
+    required_focus:
+      - seller create and publish
+      - buyer create and publish
+      - transporter create and publish
+      - product hard filter
+      - price gap visible
+      - transport needed visible
+      - transporter suggestion visible
+      - contact reveal authorization
+      - local API and web server startup

@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freesandhai.local/schemas/matching-report.schema.json",
+  "title": "FreeSandhai Matching Report",
+  "type": "object",
+  "required": [
+    "product",
+    "price",
+    "quantity",
+    "date",
+    "location",
+    "transport",
+    "score",
+    "summary_labels"
+  ],
+  "properties": {
+    "product": {
+      "type": "object",
+      "required": ["status", "product_id", "name"],
+      "properties": {
+        "status": { "const": "matched" },
+        "product_id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "price": {
+      "type": "object",
+      "required": [
+        "status",
+        "seller_min_price_lkr_cents",
+        "buyer_max_price_lkr_cents",
+        "gap_lkr_cents",
+        "buyer_headroom_lkr_cents"
+      ],
+      "properties": {
+        "status": { "enum": ["matched", "gap", "unknown"] },
+        "seller_min_price_lkr_cents": { "type": "integer", "minimum": 0 },
+        "buyer_max_price_lkr_cents": { "type": "integer", "minimum": 0 },
+        "gap_lkr_cents": { "type": "integer", "minimum": 0 },
+        "buyer_headroom_lkr_cents": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "quantity": {
+      "type": "object",
+      "required": [
+        "status",
+        "seller_available_quantity",
+        "buyer_required_quantity",
+        "matched_quantity",
+        "unit"
+      ],
+      "properties": {
+        "status": { "enum": ["full", "partial", "none"] },
+        "seller_available_quantity": { "type": "number", "minimum": 0 },
+        "buyer_required_quantity": { "type": "number", "minimum": 0 },
+        "matched_quantity": { "type": "number", "minimum": 0 },
+        "unit": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "date": {
+      "type": "object",
+      "required": [
+        "status",
+        "seller_available_from",
+        "seller_available_to",
+        "buyer_needed_from",
+        "buyer_needed_to",
+        "gap_days"
+      ],
+      "properties": {
+        "status": { "enum": ["overlap", "gap_before", "gap_after", "unknown"] },
+        "seller_available_from": { "type": "string", "format": "date" },
+        "seller_available_to": { "type": "string", "format": "date" },
+        "buyer_needed_from": { "type": "string", "format": "date" },
+        "buyer_needed_to": { "type": "string", "format": "date" },
+        "overlap_from": { "type": ["string", "null"], "format": "date" },
+        "overlap_to": { "type": ["string", "null"], "format": "date" },
+        "gap_days": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "location": {
+      "type": "object",
+      "required": ["status", "seller_side_ds_ids", "buyer_side_ds_ids", "direct_overlap_ds_ids"],
+      "properties": {
+        "status": { "enum": ["direct", "transport_needed", "unknown"] },
+        "seller_side_ds_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "buyer_side_ds_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "direct_overlap_ds_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "transport": {
+      "type": "object",
+      "required": ["status", "suggestions"],
+      "properties": {
+        "status": { "enum": ["not_required", "available", "not_found", "not_checked"] },
+        "suggestions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/transportSuggestion" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "score": {
+      "type": "object",
+      "required": ["value", "label"],
+      "properties": {
+        "value": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "label": {
+          "enum": ["Strong", "Good", "Negotiation needed", "Weak but relevant"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "summary_labels": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "transportSuggestion": {
+      "type": "object",
+      "required": [
+        "service_id",
+        "title",
+        "directionality",
+        "schedule_summary",
+        "matched_pickup_ds_ids",
+        "matched_dropoff_ds_ids"
+      ],
+      "properties": {
+        "service_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "directionality": { "enum": ["one_way", "bidirectional"] },
+        "schedule_summary": { "type": "string" },
+        "matched_pickup_ds_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "matched_dropoff_ds_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "via_ds_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

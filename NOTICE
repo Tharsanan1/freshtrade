@@ -1,0 +1,13 @@
+# Third-Party Notices
+
+FreshTrade source code is licensed under the MIT License (`LICENSE`). The following third-party assets and datasets included in this repository are carved out from the MIT License and remain subject to their respective owners' terms:
+
+1. **Google Sign-In Branding Assets**
+   - Location: `packages/web/public/google-signin/`
+   - Owner: Google LLC
+   - Terms: Subject to Google Sign-In Branding Guidelines. Do not modify or reuse these trademarks except as permitted by Google.
+
+2. **Sri Lanka Divisional Secretariat (DS) Boundary Geometry & Centroids**
+   - Locations: `packages/web/public/data/sri-lanka-ds-geometry.json`, `packages/api/scripts/reference-data.sql`
+   - Source: Sri Lanka NSDI `Survey_10k` MapServer layer 3 (`https://gisapps.nsdi.gov.lk/server/rest/services/SLNSDI/Survey_10k/MapServer/3`)
+   - Terms: Subject to NSDI / Survey Department of Sri Lanka data usage and attribution terms. Verify redistribution rights before commercial reuse.

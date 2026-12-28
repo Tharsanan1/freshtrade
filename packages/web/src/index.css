@@ -1,0 +1,157 @@
+/* FreshTrade UI Design System — Ceylon Trade Ledger */
+
+:root {
+  /* Brand & Accent */
+  --primary: #0f4c45; /* Deep Ceylon Emerald */
+  --primary-hover: #0a3b35;
+  --primary-light: #e8f4f1;
+  --primary-border: #a7dbd2;
+  --border-focus: #0d9488;
+
+  --accent: #c26d1f; /* Warm Harvest Amber / Cinnamon */
+  --accent-light: #fef4e6;
+  --accent-dark: #9a4f0f;
+  --accent-border: #f5cfa0;
+
+  /* Warm Earth Neutrals */
+  --bg-main: #f0ede6;
+  --bg-subtle: #e7e2d8;
+  --bg-card: #ffffff;
+  --bg-hover: #f2efe8;
+  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-hero:
+    radial-gradient(circle at 88% 18%, rgba(217, 119, 6, 0.24) 0%, transparent 44%),
+    radial-gradient(circle at 12% 85%, rgba(20, 184, 166, 0.22) 0%, transparent 46%),
+    linear-gradient(135deg, #093631 0%, #0f4c45 54%, #135d54 100%);
+
+  --text-main: #181a18;
+  --text-muted: #525754;
+  --text-light: #6e7571;
+
+  --border-light: #ddd7ca;
+  --border-medium: #c8bfb0;
+
+  /* Listing Mode Badges */
+  --mode-sell-bg: #e6f6ec;
+  --mode-sell-text: #14532d;
+  --mode-sell-border: #b6e6c8;
+
+  --mode-buy-bg: #fef3dc;
+  --mode-buy-text: #92400e;
+  --mode-buy-border: #f8d794;
+
+  --mode-transport-bg: #e6f0fe;
+  --mode-transport-text: #1e40af;
+  --mode-transport-border: #bfd7fe;
+
+  /* Semantic Status Colors */
+  --color-success-bg: #e4f6eb;
+  --color-success-text: #14532d;
+  --color-success-border: #b3e5c7;
+
+  --color-warning-bg: #fef1dc;
+  --color-warning-text: #9a3412;
+  --color-warning-border: #f7cfa0;
+
+  --color-error-bg: #fee9e7;
+  --color-error-text: #9b1c1c;
+  --color-error-border: #f9c2bc;
+
+  --color-info-bg: #e4f0fd;
+  --color-info-text: #0c4a6e;
+  --color-info-border: #b7d7f8;
+
+  /* Compatibility Signal Surface Washes */
+  --tone-success-surface: #f4fbf6;
+  --tone-warning-surface: #fffaf1;
+  --tone-error-surface: #fef6f5;
+  --tone-info-surface: #f3f8fe;
+
+  /* Contact Channel Colors */
+  --channel-whatsapp-bg: #e8f8ee;
+  --channel-whatsapp-text: #15803d;
+  --channel-whatsapp-border: #bbf7d0;
+
+  --channel-phone-bg: #e8f4f1;
+  --channel-phone-text: #0f4c45;
+  --channel-phone-border: #a7dbd2;
+
+  --channel-email-bg: #e8f1fb;
+  --channel-email-text: #1d4ed8;
+  --channel-email-border: #bfdbfe;
+
+  /* Product Category Icon Tints */
+  --cat-fruits-bg: #fff1e8;
+  --cat-fruits-text: #b45309;
+  --cat-vegetables-bg: #eaf7ee;
+  --cat-vegetables-text: #166534;
+  --cat-spices-bg: #fef2e6;
+  --cat-spices-text: #9a3412;
+  --cat-grains-bg: #fdf6e3;
+  --cat-grains-text: #854d0e;
+
+  /* Map Mode Selection Colors */
+  --map-origin-fill: #3b82f6;
+  --map-origin-stroke: #1d4ed8;
+  --map-delivery-fill: #22c55e;
+  --map-delivery-stroke: #15803d;
+  --map-collection-fill: #14b8a6;
+  --map-collection-stroke: #0f4c45;
+  --map-pickup-fill: #4f46e5;
+  --map-pickup-stroke: #3730a3;
+  --map-dropoff-fill: #f59e0b;
+  --map-dropoff-stroke: #b45309;
+  --map-via-fill: #94a3b8;
+  --map-via-stroke: #475569;
+
+  /* Warm Ink Shadows */
+  --shadow-sm: 0 1px 2px 0 rgba(24, 26, 24, 0.05);
+  --shadow-md: 0 4px 10px -2px rgba(24, 26, 24, 0.08), 0 2px 4px -2px rgba(24, 26, 24, 0.04);
+  --shadow-lg: 0 14px 28px -6px rgba(24, 26, 24, 0.14), 0 4px 10px -4px rgba(24, 26, 24, 0.06);
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 9999px;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Motion */
+  --transition-smooth: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none !important;
+  }
+}

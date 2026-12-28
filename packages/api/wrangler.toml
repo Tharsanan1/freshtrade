@@ -1,0 +1,17 @@
+name = "freesandhai-api"
+main = "src/index.ts"
+compatibility_date = "2024-04-05"
+
+[vars]
+APP_ENV = "local"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "freesandhai-local"
+database_id = "local"
+
+# Hourly cron trigger runs the listing expiry sweep.
+# The module-worker `scheduled` handler marks published/paused listings whose
+# inclusive end date is before the Asia/Colombo calendar today as expired.
+[triggers]
+crons = ["0 * * * *"]

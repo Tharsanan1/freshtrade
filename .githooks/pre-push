@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "Running FreeSandhai pre-push quality gate (npm run test:ci)..."
+npm run test:ci
