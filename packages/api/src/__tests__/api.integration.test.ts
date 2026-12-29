@@ -46,6 +46,7 @@ describe('D1 migrations and schema', () => {
     expect(tableNames).toContain('buy_requests');
     expect(tableNames).toContain('transport_services');
     expect(tableNames).toContain('trade_deals');
+    expect(tableNames).toContain('trade_ratings');
   });
 
   test('contact privacy migration safely consolidates legacy duplicate channels', async () => {

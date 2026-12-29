@@ -400,4 +400,67 @@ describe('GET /api/marketplace/price-board', () => {
     expect(body.data.summary.highest_bid_lkr_cents).toBe(1100);
     expect(body.data.summary.spread_lkr_cents).toBe(-200);
   });
+
+  test('aggregates neighborhood demand_pools with weighted average bids and standing count', async () => {
+    await testDb
+      .prepare(
+        `INSERT INTO buy_requests (id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, recurrence, auto_approve, created_at, updated_at, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        'request_pool_second',
+        'user_seller',
+        'prod_coconut_thambili',
+        'Apartment standing coconut pool',
+        30,
+        'piece',
+        1200,
+        '2026-06-02',
+        '2026-06-15',
+        'Weekly drop',
+        'published',
+        'weekly',
+        1,
+        '2026-05-01T00:00:00Z',
+        '2026-05-01T00:00:00Z',
+        '2026-05-01T00:00:00Z'
+      )
+      .run();
+    await testDb
+      .prepare(
+        `INSERT INTO buy_request_collection_ds (request_id, ds_division_id, created_at) VALUES (?, ?, ?)`
+      )
+      .bind('request_pool_second', 'ds_colombo', '2026-05-01T00:00:00Z')
+      .run();
+
+    const res = await app.request('/api/marketplace/price-board', {}, testEnv(testDb));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: {
+        demand_pools: Array<{
+          product_id: string;
+          ds_id: string;
+          request_count: number;
+          buyer_count: number;
+          standing_count: number;
+          total_qty: number;
+          weighted_avg_bid_lkr_cents: number;
+          max_bid_lkr_cents: number;
+        }>;
+      };
+    };
+
+    const colomboCoconutPool = body.data.demand_pools.find(
+      (p) => p.product_id === 'prod_coconut_thambili' && p.ds_id === 'ds_colombo'
+    );
+    expect(colomboCoconutPool).toMatchObject({
+      request_count: 2,
+      buyer_count: 2,
+      standing_count: 1,
+      total_qty: 50,
+      // (20 * 800 + 30 * 1200) / 50 = 1040
+      weighted_avg_bid_lkr_cents: 1040,
+      max_bid_lkr_cents: 1200,
+    });
+  });
 });

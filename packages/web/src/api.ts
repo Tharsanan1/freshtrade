@@ -397,3 +397,13 @@ export function cancelDeal(dealId: string) {
     method: 'POST',
   });
 }
+
+export function rateDeal(
+  dealId: string,
+  body: { ratee_user_id: string; score: number; comment?: string }
+) {
+  return api<{ data: TradeDeal }>(`/api/deals/${encodeURIComponent(dealId)}/rate`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}

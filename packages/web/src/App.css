@@ -7766,3 +7766,284 @@ dl.metrics-grid dd.metric-value-row {
     white-space: nowrap;
   }
 }
+
+/* Standing orders & auto-approve controls */
+.form-checkbox-group {
+  gap: 0.3rem;
+}
+
+.standing-auto-approve-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.35;
+  cursor: pointer;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.standing-auto-approve-label input[type='checkbox'] {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.15rem;
+  flex: 0 0 auto;
+  accent-color: var(--primary);
+}
+
+.field-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.request-standing-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.standing-badge {
+  background: var(--mode-buy-bg);
+  color: var(--mode-buy-text);
+  border: 1px solid rgba(29, 78, 216, 0.2);
+}
+
+.auto-approve-badge {
+  background: var(--primary-light);
+  color: var(--primary);
+  border: 1px solid var(--primary-border);
+}
+
+/* Neighborhood demand pools (inside MarketPriceBoard) */
+.demand-pools-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--border-light);
+}
+
+.demand-pool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.demand-pool-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: #fbfaf7;
+  color: var(--text-main);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+}
+
+.demand-pool-row:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+
+.demand-pool-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.demand-pool-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.demand-pool-qty {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.demand-pool-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.demand-pool-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.demand-pool-price {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+/* Deal party ratings, auto tag & post-delivery rating form */
+.deal-party-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-pill);
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.deal-auto-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: 0.25rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary-light);
+  color: var(--primary);
+  border: 1px solid var(--primary-border);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.deal-ratings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border-medium);
+}
+
+.deal-ratings-heading {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.deal-rating-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-sm);
+  background: #fbfaf7;
+  border: 1px solid var(--border-light);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.deal-rating-row.is-done {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.deal-rating-target {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.deal-rating-stars {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.deal-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: var(--transition-smooth);
+}
+
+.deal-star-btn:hover:not(:disabled),
+.deal-star-btn.is-selected {
+  border-color: #d97706;
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.deal-star-btn.is-selected svg {
+  fill: #f59e0b;
+}
+
+.deal-rating-submit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.deal-rating-submit-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.15rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  font-family: inherit;
+  font-size: 0.8rem;
+  box-sizing: border-box;
+}
+
+.deal-rated-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--mode-sell-bg);
+  color: var(--mode-sell-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .demand-pool-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .deal-rating-submit-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .deal-rating-submit-row .btn {
+    width: 100%;
+    min-height: 2.5rem;
+  }
+}

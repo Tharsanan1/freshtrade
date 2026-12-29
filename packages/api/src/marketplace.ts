@@ -520,6 +520,9 @@ export type PriceBoardRow = {
   district_id: string;
   district_name: string;
   ds_id: string;
+  ds_name?: string;
+  buyer_user_id?: string;
+  recurrence?: string;
 };
 
 export type DistrictMarketSignal = 'clearing' | 'price_gap' | 'seller_ask_only' | 'buyer_bid_only';
@@ -550,6 +553,22 @@ export type ProductPriceSummary = {
   district_count: number;
 };
 
+export type DemandPoolSummary = {
+  product_id: string;
+  product_name_en: string;
+  ds_id: string;
+  ds_name: string;
+  district_id: string;
+  district_name: string;
+  request_count: number;
+  buyer_count: number;
+  standing_count: number;
+  total_qty: number;
+  unit: string;
+  weighted_avg_bid_lkr_cents: number;
+  max_bid_lkr_cents: number;
+};
+
 export type MarketPriceBoard = {
   scope: {
     product_id: string | null;
@@ -569,6 +588,7 @@ export type MarketPriceBoard = {
   };
   by_district: DistrictPriceSummary[];
   by_product: ProductPriceSummary[];
+  demand_pools: DemandPoolSummary[];
 };
 
 function medianOf(values: number[]): number | null {
@@ -778,6 +798,80 @@ export function buildPriceBoard(
     })
     .slice(0, 8);
 
+  type PoolAcc = {
+    product_id: string;
+    product_name_en: string;
+    ds_id: string;
+    ds_name: string;
+    district_id: string;
+    district_name: string;
+    unit: string;
+    requestIds: Set<string>;
+    buyerIds: Set<string>;
+    standingCount: number;
+    totalQty: number;
+    weightedPriceSum: number;
+    maxBid: number;
+  };
+  const poolMap = new Map<string, PoolAcc>();
+  for (const row of buyRows) {
+    const key = `${row.product_id}::${row.ds_id}`;
+    let acc = poolMap.get(key);
+    if (!acc) {
+      acc = {
+        product_id: row.product_id,
+        product_name_en: row.product_name_en,
+        ds_id: row.ds_id,
+        ds_name: row.ds_name ?? row.ds_id,
+        district_id: row.district_id,
+        district_name: row.district_name,
+        unit: row.unit,
+        requestIds: new Set(),
+        buyerIds: new Set(),
+        standingCount: 0,
+        totalQty: 0,
+        weightedPriceSum: 0,
+        maxBid: row.price_lkr_cents,
+      };
+      poolMap.set(key, acc);
+    }
+    if (!acc.requestIds.has(row.id)) {
+      acc.requestIds.add(row.id);
+      if (row.buyer_user_id) acc.buyerIds.add(row.buyer_user_id);
+      if (row.recurrence && row.recurrence !== 'one_time') acc.standingCount += 1;
+      acc.totalQty += row.quantity;
+      acc.weightedPriceSum += row.price_lkr_cents * row.quantity;
+      acc.maxBid = Math.max(acc.maxBid, row.price_lkr_cents);
+    }
+  }
+
+  const demandPools: DemandPoolSummary[] = [...poolMap.values()]
+    .map((acc) => ({
+      product_id: acc.product_id,
+      product_name_en: acc.product_name_en,
+      ds_id: acc.ds_id,
+      ds_name: acc.ds_name,
+      district_id: acc.district_id,
+      district_name: acc.district_name,
+      request_count: acc.requestIds.size,
+      buyer_count: acc.buyerIds.size > 0 ? acc.buyerIds.size : acc.requestIds.size,
+      standing_count: acc.standingCount,
+      total_qty: acc.totalQty,
+      unit: acc.unit,
+      weighted_avg_bid_lkr_cents:
+        acc.totalQty > 0 ? Math.round(acc.weightedPriceSum / acc.totalQty) : acc.maxBid,
+      max_bid_lkr_cents: acc.maxBid,
+    }))
+    .sort((a, b) => {
+      const aMulti = a.request_count >= 2 ? 1 : 0;
+      const bMulti = b.request_count >= 2 ? 1 : 0;
+      if (bMulti !== aMulti) return bMulti - aMulti;
+      if (b.total_qty !== a.total_qty) return b.total_qty - a.total_qty;
+      if (b.request_count !== a.request_count) return b.request_count - a.request_count;
+      return a.ds_name.localeCompare(b.ds_name);
+    })
+    .slice(0, 6);
+
   return {
     scope: {
       product_id: scope.product_id,
@@ -797,6 +891,7 @@ export function buildPriceBoard(
     },
     by_district: byDistrict,
     by_product: byProduct,
+    demand_pools: demandPools,
   };
 }
 
@@ -877,9 +972,12 @@ app.get('/price-board', async (c) => {
           br.quantity_required AS quantity,
           br.quantity_unit AS unit,
           br.max_price_lkr_cents AS price_lkr_cents,
+          br.buyer_user_id,
+          br.recurrence,
           d.id AS district_id,
           d.name_en AS district_name,
-          ds.id AS ds_id
+          ds.id AS ds_id,
+          ds.name_en AS ds_name
         FROM buy_requests br
         JOIN products p ON p.id = br.product_id
         JOIN buy_request_collection_ds col ON col.request_id = br.id

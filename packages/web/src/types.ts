@@ -73,6 +73,8 @@ export type SellOffer = {
   delivery_ds_ids?: string[];
 };
 
+export type RequestRecurrence = 'one_time' | 'daily' | 'weekly' | 'monthly';
+
 export type BuyRequest = {
   id: string;
   buyer_user_id: string;
@@ -84,6 +86,8 @@ export type BuyRequest = {
   needed_from: string;
   needed_to: string;
   notes: string | null;
+  recurrence?: RequestRecurrence;
+  auto_approve?: boolean;
   status: string;
   created_at: string;
   updated_at: string;
@@ -283,6 +287,22 @@ export type ProductPriceSummary = {
   district_count: number;
 };
 
+export type DemandPoolSummary = {
+  product_id: string;
+  product_name_en: string;
+  ds_id: string;
+  ds_name: string;
+  district_id: string;
+  district_name: string;
+  request_count: number;
+  buyer_count: number;
+  standing_count: number;
+  total_qty: number;
+  unit: string;
+  weighted_avg_bid_lkr_cents: number;
+  max_bid_lkr_cents: number;
+};
+
 export type MarketPriceBoard = {
   scope: {
     product_id: string | null;
@@ -302,10 +322,24 @@ export type MarketPriceBoard = {
   };
   by_district: DistrictPriceSummary[];
   by_product: ProductPriceSummary[];
+  demand_pools?: DemandPoolSummary[];
 };
 
 export type TransportFeePayer = 'buyer' | 'seller' | 'split';
 export type DealStatus = 'proposed' | 'confirmed' | 'picked_up' | 'delivered' | 'cancelled';
+
+export type PartyRatingSummary = {
+  avg: number | null;
+  count: number;
+};
+
+export type DealRatingEntry = {
+  ratee_user_id: string;
+  ratee_role: Role;
+  score: number;
+  comment: string | null;
+  created_at: string;
+};
 
 export type DealSettlement = {
   goods_total_lkr_cents: number;
@@ -347,6 +381,7 @@ export type TradeDeal = {
   seller_confirmed_at: string | null;
   buyer_confirmed_at: string | null;
   transporter_confirmed_at: string | null;
+  buyer_auto_approved?: boolean;
   status: DealStatus;
   pickup_code: string | null;
   delivery_code: string | null;
@@ -359,6 +394,12 @@ export type TradeDeal = {
   updated_at: string;
   my_role: Role;
   awaiting_my_confirmation: boolean;
+  party_ratings?: {
+    seller: PartyRatingSummary;
+    buyer: PartyRatingSummary;
+    transporter: PartyRatingSummary | null;
+  };
+  my_ratings?: DealRatingEntry[];
   settlement: DealSettlement;
 };
 

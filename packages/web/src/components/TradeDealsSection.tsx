@@ -7,11 +7,13 @@ import {
   Handshake,
   KeyRound,
   PackageCheck,
+  Star,
   Truck,
   X,
+  Zap,
 } from 'lucide-react';
-import { cancelDeal, confirmDeal, confirmDealDelivery, recordDealPickup } from '../api';
-import type { DealStatus, Role, TradeDeal } from '../types';
+import { cancelDeal, confirmDeal, confirmDealDelivery, rateDeal, recordDealPickup } from '../api';
+import type { DealStatus, PartyRatingSummary, Role, TradeDeal } from '../types';
 
 function formatMoney(cents: number): string {
   const rupees = cents / 100;
@@ -26,6 +28,16 @@ const STATUS_META: Record<DealStatus, { label: string; className: string }> = {
   cancelled: { label: 'Cancelled', className: 'is-cancelled' },
 };
 
+function renderPartyRating(summary: PartyRatingSummary | null | undefined) {
+  if (!summary || summary.count === 0 || summary.avg === null) return null;
+  return (
+    <span className="deal-party-rating" aria-label={`Rated ${summary.avg.toFixed(1)} out of 5`}>
+      <Star size={11} aria-hidden="true" />
+      {summary.avg.toFixed(1)} ({summary.count})
+    </span>
+  );
+}
+
 type Props = {
   deals: TradeDeal[];
   role: Role;
@@ -37,6 +49,8 @@ export default function TradeDealsSection({ deals, role, mode, onDealUpdated }: 
   const [busyDealId, setBusyDealId] = useState<string | null>(null);
   const [errorByDeal, setErrorByDeal] = useState<Record<string, string | null>>({});
   const [codeByDeal, setCodeByDeal] = useState<Record<string, string>>({});
+  const [scoreByTarget, setScoreByTarget] = useState<Record<string, number>>({});
+  const [commentByTarget, setCommentByTarget] = useState<Record<string, string>>({});
 
   const filtered = deals.filter((deal) =>
     mode === 'active'
@@ -77,6 +91,31 @@ export default function TradeDealsSection({ deals, role, mode, onDealUpdated }: 
 
     const canCancel = deal.status === 'proposed' || deal.status === 'confirmed';
 
+    const counterparties: Array<{ role: Role; userId: string; name: string }> = [];
+    if (deal.status === 'delivered' && mode === 'past') {
+      if (deal.my_role !== 'seller') {
+        counterparties.push({
+          role: 'seller',
+          userId: deal.seller_user_id,
+          name: deal.seller_name,
+        });
+      }
+      if (deal.my_role !== 'buyer') {
+        counterparties.push({
+          role: 'buyer',
+          userId: deal.buyer_user_id,
+          name: deal.buyer_name,
+        });
+      }
+      if (deal.my_role !== 'transporter' && deal.transporter_user_id) {
+        counterparties.push({
+          role: 'transporter',
+          userId: deal.transporter_user_id,
+          name: deal.transporter_name ?? 'Transporter',
+        });
+      }
+    }
+
     return (
       <article
         key={deal.id}
@@ -102,6 +141,7 @@ export default function TradeDealsSection({ deals, role, mode, onDealUpdated }: 
               <Clock size={13} aria-hidden="true" />
             )}
             <span>Seller: {deal.seller_name}</span>
+            {renderPartyRating(deal.party_ratings?.seller)}
           </li>
           <li className={deal.buyer_confirmed_at ? 'is-confirmed' : ''}>
             {deal.buyer_confirmed_at ? (
@@ -110,6 +150,13 @@ export default function TradeDealsSection({ deals, role, mode, onDealUpdated }: 
               <Clock size={13} aria-hidden="true" />
             )}
             <span>Buyer: {deal.buyer_name}</span>
+            {deal.buyer_auto_approved && (
+              <span className="deal-auto-tag" title="Auto-approved within buyer max price">
+                <Zap size={11} aria-hidden="true" />
+                Auto
+              </span>
+            )}
+            {renderPartyRating(deal.party_ratings?.buyer)}
           </li>
           {deal.transporter_user_id && (
             <li className={deal.transporter_confirmed_at ? 'is-confirmed' : ''}>
@@ -119,6 +166,7 @@ export default function TradeDealsSection({ deals, role, mode, onDealUpdated }: 
                 <Clock size={13} aria-hidden="true" />
               )}
               <span>Transporter: {deal.transporter_name ?? 'Assigned'}</span>
+              {renderPartyRating(deal.party_ratings?.transporter)}
             </li>
           )}
         </ul>
@@ -152,6 +200,96 @@ export default function TradeDealsSection({ deals, role, mode, onDealUpdated }: 
           <div className="deal-error-banner" role="alert">
             <CircleAlert size={15} aria-hidden="true" />
             <span>{err}</span>
+          </div>
+        )}
+
+        {mode === 'past' && counterparties.length > 0 && (
+          <div className="deal-ratings-panel" aria-label="Rate this trade">
+            <span className="deal-ratings-heading">Rate this trade</span>
+            {counterparties.map((party) => {
+              const targetKey = `${deal.id}::${party.userId}`;
+              const existing = (deal.my_ratings ?? []).find(
+                (entry) => entry.ratee_user_id === party.userId
+              );
+              const selectedScore = scoreByTarget[targetKey] ?? 0;
+              const commentValue = commentByTarget[targetKey] ?? '';
+              const roleLabel =
+                party.role === 'seller'
+                  ? 'Seller'
+                  : party.role === 'buyer'
+                    ? 'Buyer'
+                    : 'Transporter';
+
+              if (existing) {
+                return (
+                  <div className="deal-rating-row is-done" key={party.userId}>
+                    <span className="deal-rating-target">
+                      {roleLabel}: {party.name}
+                    </span>
+                    <span className="deal-rated-badge">
+                      <Check size={13} aria-hidden="true" />
+                      Rated {existing.score}★
+                    </span>
+                  </div>
+                );
+              }
+
+              return (
+                <form
+                  key={party.userId}
+                  className="deal-rating-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (selectedScore < 1) return;
+                    void runAction(deal.id, () =>
+                      rateDeal(deal.id, {
+                        ratee_user_id: party.userId,
+                        score: selectedScore,
+                        comment: commentValue.trim() || undefined,
+                      })
+                    );
+                  }}
+                >
+                  <span className="deal-rating-target">
+                    {roleLabel}: {party.name}
+                  </span>
+                  <div className="deal-rating-stars" role="group" aria-label={`Rate ${party.name}`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        className={`deal-star-btn ${star <= selectedScore ? 'is-selected' : ''}`}
+                        aria-label={`Rate ${party.name} ${star} out of 5 stars`}
+                        aria-pressed={selectedScore === star}
+                        disabled={busy}
+                        onClick={() => setScoreByTarget((prev) => ({ ...prev, [targetKey]: star }))}
+                      >
+                        <Star size={16} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="deal-rating-submit-row">
+                    <input
+                      type="text"
+                      maxLength={240}
+                      placeholder="Short note (optional)"
+                      aria-label={`Rating comment for ${party.name}`}
+                      value={commentValue}
+                      onChange={(e) =>
+                        setCommentByTarget((prev) => ({ ...prev, [targetKey]: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      disabled={busy || selectedScore < 1}
+                    >
+                      {busy ? 'Saving…' : 'Submit rating'}
+                    </button>
+                  </div>
+                </form>
+              );
+            })}
           </div>
         )}
 

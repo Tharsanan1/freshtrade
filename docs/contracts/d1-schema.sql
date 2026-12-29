@@ -199,6 +199,8 @@ CREATE TABLE IF NOT EXISTS buy_requests (
   needed_from TEXT NOT NULL,
   needed_to TEXT NOT NULL,
   notes TEXT,
+  recurrence TEXT NOT NULL DEFAULT 'one_time' CHECK (recurrence IN ('one_time', 'daily', 'weekly', 'monthly')),
+  auto_approve INTEGER NOT NULL DEFAULT 0 CHECK (auto_approve IN (0, 1)),
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'paused', 'fulfilled', 'expired', 'cancelled', 'deleted')),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -368,3 +370,21 @@ CREATE INDEX IF NOT EXISTS idx_trade_deals_seller ON trade_deals(seller_user_id,
 CREATE INDEX IF NOT EXISTS idx_trade_deals_buyer ON trade_deals(buyer_user_id, status);
 CREATE INDEX IF NOT EXISTS idx_trade_deals_transporter ON trade_deals(transporter_user_id, status);
 CREATE INDEX IF NOT EXISTS idx_trade_deals_pair_status ON trade_deals(sell_offer_id, buy_request_id, status);
+
+CREATE TABLE IF NOT EXISTS trade_ratings (
+  id TEXT PRIMARY KEY,
+  deal_id TEXT NOT NULL,
+  rater_user_id TEXT NOT NULL,
+  ratee_user_id TEXT NOT NULL,
+  ratee_role TEXT NOT NULL CHECK (ratee_role IN ('seller', 'buyer', 'transporter')),
+  score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 5),
+  comment TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (deal_id, rater_user_id, ratee_user_id),
+  FOREIGN KEY (deal_id) REFERENCES trade_deals(id) ON DELETE CASCADE,
+  FOREIGN KEY (rater_user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (ratee_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_trade_ratings_ratee ON trade_ratings(ratee_user_id);
+CREATE INDEX IF NOT EXISTS idx_trade_ratings_deal ON trade_ratings(deal_id);

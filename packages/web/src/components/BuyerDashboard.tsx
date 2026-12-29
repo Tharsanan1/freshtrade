@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Calendar, MapPin, Plus, RefreshCw, ShoppingBasket, Trash2 } from 'lucide-react';
-import type { BuyRequest, Product, BuyerMatchResult, TradeDeal } from '../types';
+import type { BuyRequest, Product, BuyerMatchResult, RequestRecurrence, TradeDeal } from '../types';
 import * as api from '../api';
 import { useAuth } from '../auth-context';
 import DsSelector from './DsSelector';
@@ -28,6 +28,7 @@ const BUYER_ERROR_TARGETS: readonly FormErrorTarget[] = [
   { field: 'max_price_lkr_cents', targetId: 'buyer-price' },
   { field: 'needed_from', targetId: 'buyer-from' },
   { field: 'needed_to', targetId: 'buyer-to' },
+  { field: 'recurrence', targetId: 'buyer-recurrence' },
   { field: 'collection_ds_ids', targetId: 'buyer-location' },
   { field: 'notes', targetId: 'buyer-notes' },
 ];
@@ -62,6 +63,8 @@ function createEmptyBuyerForm(): Record<string, unknown> {
     collection_ds_ids: [],
     acceptable_variety_ids: [],
     notes: '',
+    recurrence: 'one_time',
+    auto_approve: false,
     status: 'published',
   };
 }
@@ -241,6 +244,8 @@ export default function BuyerDashboard({
         ...form,
         quantity_required: Number(form.quantity_required) || 0,
         max_price_lkr_cents: Math.round((Number(form.max_price_lkr_cents) || 0) * 100),
+        recurrence: (form.recurrence as RequestRecurrence) || 'one_time',
+        auto_approve: Boolean(form.auto_approve),
       };
       const savedId = editingId;
       const response = savedId
@@ -416,6 +421,8 @@ export default function BuyerDashboard({
         acceptable_variety_ids:
           ((req as Record<string, unknown>).acceptable_varieties as string[]) || [],
         notes: req.notes || '',
+        recurrence: req.recurrence ?? 'one_time',
+        auto_approve: Boolean(req.auto_approve),
         status: req.status,
       };
       initialFormRef.current = editForm;
@@ -824,6 +831,45 @@ export default function BuyerDashboard({
           </div>
 
           <div className="form-group">
+            <label htmlFor="buyer-recurrence">Order frequency</label>
+            <select
+              id="buyer-recurrence"
+              value={String(form.recurrence ?? 'one_time')}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, recurrence: e.target.value as RequestRecurrence }))
+              }
+              aria-invalid={!!errors.recurrence}
+              aria-describedby={errors.recurrence ? 'buyer-recurrence-error' : undefined}
+            >
+              <option value="one_time">One-time order</option>
+              <option value="daily">Daily standing order</option>
+              <option value="weekly">Weekly standing order</option>
+              <option value="monthly">Monthly standing order</option>
+            </select>
+            {errors.recurrence && (
+              <span id="buyer-recurrence-error" className="field-error">
+                {errors.recurrence}
+              </span>
+            )}
+          </div>
+
+          <div className="form-group form-checkbox-group">
+            <label className="standing-auto-approve-label">
+              <input
+                id="buyer-auto-approve"
+                type="checkbox"
+                checked={Boolean(form.auto_approve)}
+                onChange={(e) => setForm((f) => ({ ...f, auto_approve: e.target.checked }))}
+              />
+              <span>Auto-approve matching deals at or below my max price</span>
+            </label>
+            <span className="field-hint">
+              Sellers offering up to your max price confirm automatically without waiting for your
+              tap.
+            </span>
+          </div>
+
+          <div className="form-group">
             <label>Collection/receiving locations</label>
             <DsSelector
               triggerId="buyer-location"
@@ -1047,6 +1093,23 @@ export default function BuyerDashboard({
                             : effectiveStatus}
                       </span>
                     </div>
+
+                    {((req.recurrence && req.recurrence !== 'one_time') || req.auto_approve) && (
+                      <div className="request-standing-badges">
+                        {req.recurrence && req.recurrence !== 'one_time' && (
+                          <span className="badge standing-badge">
+                            {req.recurrence === 'daily'
+                              ? 'Daily'
+                              : req.recurrence === 'weekly'
+                                ? 'Weekly'
+                                : 'Monthly'}
+                          </span>
+                        )}
+                        {req.auto_approve && (
+                          <span className="badge auto-approve-badge">Auto-approve</span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="offer-meta">
                       <span className="meta-item">

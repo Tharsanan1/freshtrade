@@ -238,4 +238,122 @@ describe('Exchange UI components', () => {
     fireEvent.click(screen.getByRole('button', { name: /record pickup/i }));
     await waitFor(() => expect(onDealUpdated).toHaveBeenCalledWith(pickedUpDeal));
   });
+
+  test('MarketPriceBoard renders Neighborhood Demand Pools and calls onSelectPool', () => {
+    const onSelectPool = vi.fn();
+    const boardWithPools: MarketPriceBoardData = {
+      ...sampleBoard,
+      demand_pools: [
+        {
+          product_id: 'prod_coconut_thambili',
+          product_name_en: 'King Coconut (Thambili)',
+          unit: 'piece',
+          ds_id: 'ds_colombo',
+          ds_name: 'Colombo',
+          district_id: 'dist_colombo',
+          district_name: 'Colombo',
+          buyer_count: 2,
+          request_count: 3,
+          standing_count: 1,
+          total_qty: 80,
+          weighted_avg_bid_lkr_cents: 1050,
+          max_bid_lkr_cents: 1200,
+        },
+      ],
+    };
+
+    render(
+      <MarketPriceBoard
+        board={boardWithPools}
+        onSelectDistrict={vi.fn()}
+        onSelectProduct={vi.fn()}
+        onSelectPool={onSelectPool}
+      />
+    );
+
+    expect(screen.getByText('Neighborhood Demand Pools')).toBeVisible();
+    const poolBtn = screen.getByRole('button', { name: /80 piece/i });
+    expect(poolBtn).toHaveTextContent('2 buyers · 3 orders · 1 standing');
+    fireEvent.click(poolBtn);
+    expect(onSelectPool).toHaveBeenCalledWith('prod_coconut_thambili', 'ds_colombo');
+  });
+
+  test('TradeDealsSection displays Auto tag, party ratings, and submits post-delivery star rating', async () => {
+    const deliveredDeal: TradeDeal = {
+      ...sampleDeal,
+      status: 'delivered',
+      my_role: 'buyer',
+      awaiting_my_confirmation: false,
+      buyer_auto_approved: true,
+      delivered_at: '2026-05-02T00:00:00Z',
+      party_ratings: {
+        seller: { avg: 4.5, count: 2 },
+        buyer: { avg: null, count: 0 },
+        transporter: { avg: null, count: 0 },
+      },
+      my_ratings: [],
+    };
+    const ratedDeal: TradeDeal = {
+      ...deliveredDeal,
+      party_ratings: {
+        seller: { avg: 4.7, count: 3 },
+        buyer: { avg: null, count: 0 },
+        transporter: { avg: null, count: 0 },
+      },
+      my_ratings: [
+        {
+          ratee_user_id: 'user_seller',
+          ratee_role: 'seller',
+          score: 5,
+          comment: 'Great quality',
+          created_at: '2026-05-02T00:01:00Z',
+        },
+      ],
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonOk({ data: ratedDeal }, 201));
+    const onDealUpdated = vi.fn();
+
+    const { rerender } = render(
+      <TradeDealsSection
+        deals={[deliveredDeal]}
+        role="buyer"
+        mode="past"
+        onDealUpdated={onDealUpdated}
+      />
+    );
+
+    fireEvent.click(screen.getByText(/past trades/i));
+    expect(screen.getByText('Auto')).toBeVisible();
+    expect(screen.getByLabelText('Rated 4.5 out of 5')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rate Test Seller 5 out of 5 stars' }));
+    fireEvent.change(screen.getByLabelText('Rating comment for Test Seller'), {
+      target: { value: 'Great quality' },
+    });
+
+    const sellerForm = screen.getByLabelText('Rating comment for Test Seller').closest('form')!;
+    fireEvent.click(within(sellerForm).getByRole('button', { name: /submit rating/i }));
+
+    await waitFor(() => expect(onDealUpdated).toHaveBeenCalledWith(ratedDeal));
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe('/api/deals/deal_1/rate');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      ratee_user_id: 'user_seller',
+      score: 5,
+      comment: 'Great quality',
+    });
+
+    rerender(
+      <TradeDealsSection
+        deals={[ratedDeal]}
+        role="buyer"
+        mode="past"
+        onDealUpdated={onDealUpdated}
+      />
+    );
+    expect(screen.getByText('Rated 5★')).toBeVisible();
+  });
 });

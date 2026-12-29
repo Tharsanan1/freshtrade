@@ -12,6 +12,8 @@ import {
 const app = new Hono<Env>();
 app.use('*', requireAuth);
 
+const VALID_RECURRENCES = new Set(['one_time', 'daily', 'weekly', 'monthly']);
+
 type RequestRow = {
   id: string;
   buyer_user_id: string;
@@ -23,11 +25,21 @@ type RequestRow = {
   needed_from: string;
   needed_to: string;
   notes: string | null;
+  recurrence: 'one_time' | 'daily' | 'weekly' | 'monthly';
+  auto_approve: number;
   status: string;
   created_at: string;
   updated_at: string;
   published_at: string | null;
 };
+
+function formatRequestRow(r: RequestRow) {
+  return {
+    ...r,
+    recurrence: r.recurrence ?? 'one_time',
+    auto_approve: Boolean(r.auto_approve),
+  };
+}
 
 function validationError(fields: Record<string, string>) {
   return {
@@ -56,6 +68,15 @@ app.post('/', async (c) => {
     : [];
   const notes = body.notes ?? null;
   const status = body.status ?? 'draft';
+  const recurrence = body.recurrence === undefined ? 'one_time' : body.recurrence;
+  const autoApprove = body.auto_approve === undefined ? false : body.auto_approve;
+
+  if (typeof recurrence !== 'string' || !VALID_RECURRENCES.has(recurrence)) {
+    fields.recurrence = 'Order frequency must be one_time, daily, weekly, or monthly.';
+  }
+  if (typeof autoApprove !== 'boolean') {
+    fields.auto_approve = 'Auto-approve must be true or false.';
+  }
 
   if (!productId || typeof productId !== 'string') fields.product_id = 'Product is required.';
   if (quantityRequired === undefined || quantityRequired === null)
@@ -152,7 +173,7 @@ app.post('/', async (c) => {
 
   await db
     .prepare(
-      `INSERT INTO buy_requests (id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO buy_requests (id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       requestId,
@@ -165,6 +186,8 @@ app.post('/', async (c) => {
       neededFrom,
       neededTo,
       notes,
+      recurrence,
+      autoApprove ? 1 : 0,
       status,
       nowIso,
       nowIso,
@@ -194,7 +217,7 @@ app.post('/', async (c) => {
 
   const request = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -212,7 +235,7 @@ app.post('/', async (c) => {
   return c.json(
     {
       data: {
-        ...request,
+        ...formatRequestRow(request!),
         collection_ds_ids: collectionResult.results.map((r) => r.ds_division_id),
         acceptable_varieties: varietyResult.results.map((r) => r.product_id),
       },
@@ -231,7 +254,7 @@ app.get('/', async (c) => {
     ? `SELECT COUNT(*) as total FROM buy_requests WHERE buyer_user_id = ? AND status <> 'deleted' AND status = ?`
     : `SELECT COUNT(*) as total FROM buy_requests WHERE buyer_user_id = ? AND status <> 'deleted'`;
   let sql =
-    "SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE buyer_user_id = ? AND status <> 'deleted'";
+    "SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE buyer_user_id = ? AND status <> 'deleted'";
   const params: (string | null)[] = [user.id];
   const countParams: (string | null)[] = [user.id];
 
@@ -279,7 +302,7 @@ app.get('/', async (c) => {
   }
 
   const data = result.results.map((r) => ({
-    ...r,
+    ...formatRequestRow(r),
     collection_ds_ids: collectionMap[r.id] ?? [],
   }));
 
@@ -302,7 +325,7 @@ app.get('/:request_id', async (c) => {
 
   const request = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ? AND status <> 'deleted'`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ? AND status <> 'deleted'`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -322,7 +345,7 @@ app.get('/:request_id', async (c) => {
 
   return c.json({
     data: {
-      ...request,
+      ...formatRequestRow(request),
       collection_ds_ids: collectionResult.results.map((r) => r.ds_division_id),
     },
   });
@@ -338,7 +361,7 @@ app.patch('/:request_id', async (c) => {
 
   const existing = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ? AND status <> 'deleted'`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ? AND status <> 'deleted'`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -368,6 +391,15 @@ app.patch('/:request_id', async (c) => {
     'max_price_lkr_cents' in body ? body.max_price_lkr_cents : existing.max_price_lkr_cents;
   const quantityRequired =
     'quantity_required' in body ? body.quantity_required : existing.quantity_required;
+
+  if ('recurrence' in body) {
+    if (typeof body.recurrence !== 'string' || !VALID_RECURRENCES.has(body.recurrence)) {
+      fields.recurrence = 'Order frequency must be one_time, daily, weekly, or monthly.';
+    }
+  }
+  if ('auto_approve' in body && typeof body.auto_approve !== 'boolean') {
+    fields.auto_approve = 'Auto-approve must be true or false.';
+  }
 
   if ('product_id' in body) {
     if (!body.product_id || typeof body.product_id !== 'string') {
@@ -454,6 +486,8 @@ app.patch('/:request_id', async (c) => {
   if ('needed_from' in body) addUpdate('needed_from', neededFrom);
   if ('needed_to' in body) addUpdate('needed_to', neededTo);
   if ('notes' in body) addUpdate('notes', body.notes ?? null);
+  if ('recurrence' in body) addUpdate('recurrence', body.recurrence);
+  if ('auto_approve' in body) addUpdate('auto_approve', body.auto_approve ? 1 : 0);
 
   const nowIso = new Date().toISOString();
   updates.push('updated_at = ?');
@@ -485,7 +519,7 @@ app.patch('/:request_id', async (c) => {
 
   const request = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -497,7 +531,7 @@ app.patch('/:request_id', async (c) => {
 
   return c.json({
     data: {
-      ...request,
+      ...formatRequestRow(request!),
       collection_ds_ids: collectionResult.results.map((r) => r.ds_division_id),
     },
   });
@@ -615,14 +649,14 @@ app.post('/:request_id/publish', async (c) => {
 
   const updated = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
     )
     .bind(requestId)
     .first<RequestRow>();
 
   return c.json({
     data: {
-      ...updated,
+      ...formatRequestRow(updated!),
       collection_ds_ids: collectionIds,
     },
   });
@@ -669,7 +703,7 @@ app.post('/:request_id/pause', async (c) => {
 
   const updated = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -681,7 +715,7 @@ app.post('/:request_id/pause', async (c) => {
 
   return c.json({
     data: {
-      ...updated,
+      ...formatRequestRow(updated!),
       collection_ds_ids: collectionResult.results.map((r) => r.ds_division_id),
     },
   });
@@ -767,7 +801,7 @@ app.post('/:request_id/unpause', async (c) => {
 
   const updated = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -779,7 +813,7 @@ app.post('/:request_id/unpause', async (c) => {
 
   return c.json({
     data: {
-      ...updated,
+      ...formatRequestRow(updated!),
       collection_ds_ids: collectionResult.results.map((r) => r.ds_division_id),
     },
   });
@@ -864,7 +898,7 @@ app.post('/:request_id/renew', async (c) => {
 
   const updated = await db
     .prepare(
-      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
+      `SELECT id, buyer_user_id, product_id, title, quantity_required, quantity_unit, max_price_lkr_cents, needed_from, needed_to, notes, recurrence, auto_approve, status, created_at, updated_at, published_at FROM buy_requests WHERE id = ?`
     )
     .bind(requestId)
     .first<RequestRow>();
@@ -885,7 +919,7 @@ app.post('/:request_id/renew', async (c) => {
 
   return c.json({
     data: {
-      ...updated,
+      ...formatRequestRow(updated),
       collection_ds_ids: collectionResult.results.map((r) => r.ds_division_id),
       acceptable_varieties: varietyResult.results.map((r) => r.product_id),
     },
