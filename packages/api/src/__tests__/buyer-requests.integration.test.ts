@@ -726,3 +726,86 @@ describe('DELETE /api/buyer/requests/{request_id}', () => {
     expect(missing.status).toBe(404);
   });
 });
+
+describe('Standing orders & auto-approve', () => {
+  let testDb: TestD1Database;
+
+  beforeEach(async () => {
+    testDb = await setupTestDb();
+  });
+
+  afterEach(() => {
+    testDb.close();
+  });
+
+  test('creates, updates, and persists recurrence and auto_approve flags', async () => {
+    const cookie = await loginAs(testDb, 'user_buyer');
+    const createRes = await app.request(
+      '/api/buyer/requests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({
+          ...validRequestBody(),
+          recurrence: 'daily',
+          auto_approve: true,
+        }),
+      },
+      testEnv(testDb)
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      data: { id: string; recurrence: string; auto_approve: boolean };
+    };
+    expect(created.data.recurrence).toBe('daily');
+    expect(created.data.auto_approve).toBe(true);
+
+    const getRes = await app.request(
+      `/api/buyer/requests/${created.data.id}`,
+      { headers: { cookie } },
+      testEnv(testDb)
+    );
+    expect(getRes.status).toBe(200);
+    const fetched = (await getRes.json()) as {
+      data: { recurrence: string; auto_approve: boolean };
+    };
+    expect(fetched.data.recurrence).toBe('daily');
+    expect(fetched.data.auto_approve).toBe(true);
+
+    const patchRes = await app.request(
+      `/api/buyer/requests/${created.data.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({ recurrence: 'weekly', auto_approve: false }),
+      },
+      testEnv(testDb)
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      data: { recurrence: string; auto_approve: boolean };
+    };
+    expect(patched.data.recurrence).toBe('weekly');
+    expect(patched.data.auto_approve).toBe(false);
+  });
+
+  test('rejects invalid recurrence values with 400', async () => {
+    const cookie = await loginAs(testDb, 'user_buyer');
+    const res = await app.request(
+      '/api/buyer/requests',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie },
+        body: JSON.stringify({
+          ...validRequestBody(),
+          recurrence: 'hourly',
+        }),
+      },
+      testEnv(testDb)
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as ApiError;
+    expect(body.error.code).toBe('VALIDATION_ERROR');
+    expect(body.error.fields?.recurrence).toBeDefined();
+  });
+});

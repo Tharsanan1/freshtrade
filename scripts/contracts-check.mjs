@@ -108,6 +108,7 @@ if (!existsSync(d1Path)) {
       '0003_contact_privacy.sql',
       '0004_exchange_deals.sql',
       '0005_deal_security_hardening.sql',
+      '0006_standing_orders_and_ratings.sql',
     ];
     const migrationContent = migrationFiles
       .map((file) => readFileSync(resolve(migrationsDir, file), 'utf-8'))
@@ -124,6 +125,8 @@ if (!existsSync(d1Path)) {
       'CREATE TABLE IF NOT EXISTS trade_deals',
       'pickup_code_attempts',
       'delivery_code_attempts',
+      'auto_approve',
+      'CREATE TABLE IF NOT EXISTS trade_ratings',
     ];
     for (const fragment of requiredMigrationFragments) {
       if (!migrationContent.includes(fragment)) {

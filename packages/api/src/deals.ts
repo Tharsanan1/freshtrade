@@ -127,7 +127,27 @@ function roleForUser(row: RawDealRow, userId: string): 'seller' | 'buyer' | 'tra
   return 'transporter';
 }
 
-function formatDeal(row: RawDealRow, currentUserId: string) {
+type RatingSummary = {
+  avg: number | null;
+  count: number;
+};
+
+type DealRatingEntry = {
+  ratee_user_id: string;
+  ratee_role: 'seller' | 'buyer' | 'transporter';
+  score: number;
+  comment: string | null;
+  created_at: string;
+};
+
+const EMPTY_RATING: RatingSummary = { avg: null, count: 0 };
+
+function formatDeal(
+  row: RawDealRow,
+  currentUserId: string,
+  ratingsMap: Map<string, RatingSummary> = new Map(),
+  myRatingsByDeal: Map<string, DealRatingEntry[]> = new Map()
+) {
   const myRole = roleForUser(row, currentUserId);
   const myConfirmedAt =
     myRole === 'seller'
@@ -169,6 +189,11 @@ function formatDeal(row: RawDealRow, currentUserId: string) {
     seller_confirmed_at: row.seller_confirmed_at,
     buyer_confirmed_at: row.buyer_confirmed_at,
     transporter_confirmed_at: row.transporter_confirmed_at,
+    buyer_auto_approved: Boolean(
+      row.initiated_by_user_id === row.seller_user_id &&
+      row.buyer_confirmed_at &&
+      row.buyer_confirmed_at === row.created_at
+    ),
     status: row.status,
     pickup_code: showPickupCode ? row.pickup_code : null,
     delivery_code: showDeliveryCode ? row.delivery_code : null,
@@ -181,6 +206,14 @@ function formatDeal(row: RawDealRow, currentUserId: string) {
     updated_at: row.updated_at,
     my_role: myRole,
     awaiting_my_confirmation: row.status === 'proposed' && myConfirmedAt === null,
+    party_ratings: {
+      seller: ratingsMap.get(row.seller_user_id) ?? EMPTY_RATING,
+      buyer: ratingsMap.get(row.buyer_user_id) ?? EMPTY_RATING,
+      transporter: row.transporter_user_id
+        ? (ratingsMap.get(row.transporter_user_id) ?? EMPTY_RATING)
+        : null,
+    },
+    my_ratings: myRatingsByDeal.get(row.id) ?? [],
     settlement: computeDealSettlement(
       row.goods_total_lkr_cents,
       row.transport_fee_lkr_cents,
@@ -188,6 +221,71 @@ function formatDeal(row: RawDealRow, currentUserId: string) {
       Boolean(row.transporter_user_id)
     ),
   };
+}
+
+async function hydrateDealsWithRatings(db: D1Database, rows: RawDealRow[], currentUserId: string) {
+  if (rows.length === 0) return [];
+
+  const userIds = new Set<string>();
+  const dealIds: string[] = [];
+  for (const row of rows) {
+    userIds.add(row.seller_user_id);
+    userIds.add(row.buyer_user_id);
+    if (row.transporter_user_id) userIds.add(row.transporter_user_id);
+    dealIds.push(row.id);
+  }
+
+  const ratingsMap = new Map<string, RatingSummary>();
+  const myRatingsByDeal = new Map<string, DealRatingEntry[]>();
+
+  const uniqueUserIds = [...userIds];
+  if (uniqueUserIds.length > 0) {
+    for (let i = 0; i < uniqueUserIds.length; i += 80) {
+      const chunk = uniqueUserIds.slice(i, i + 80);
+      const ph = chunk.map(() => '?').join(',');
+      const agg = await db
+        .prepare(
+          `SELECT ratee_user_id, ROUND(AVG(score), 1) AS avg_score, COUNT(*) AS rating_count
+           FROM trade_ratings
+           WHERE ratee_user_id IN (${ph})
+           GROUP BY ratee_user_id`
+        )
+        .bind(...chunk)
+        .all<{ ratee_user_id: string; avg_score: number; rating_count: number }>();
+      for (const r of agg.results) {
+        ratingsMap.set(r.ratee_user_id, {
+          avg: Number(r.avg_score),
+          count: Number(r.rating_count),
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < dealIds.length; i += 80) {
+    const chunk = dealIds.slice(i, i + 80);
+    const ph = chunk.map(() => '?').join(',');
+    const mine = await db
+      .prepare(
+        `SELECT deal_id, ratee_user_id, ratee_role, score, comment, created_at
+         FROM trade_ratings
+         WHERE rater_user_id = ? AND deal_id IN (${ph})`
+      )
+      .bind(currentUserId, ...chunk)
+      .all<DealRatingEntry & { deal_id: string }>();
+    for (const entry of mine.results) {
+      const list = myRatingsByDeal.get(entry.deal_id) ?? [];
+      list.push({
+        ratee_user_id: entry.ratee_user_id,
+        ratee_role: entry.ratee_role,
+        score: entry.score,
+        comment: entry.comment,
+        created_at: entry.created_at,
+      });
+      myRatingsByDeal.set(entry.deal_id, list);
+    }
+  }
+
+  return rows.map((row) => formatDeal(row, currentUserId, ratingsMap, myRatingsByDeal));
 }
 
 const DEAL_SELECT_SQL = `
@@ -301,7 +399,7 @@ app.get('/', async (c) => {
     .all<RawDealRow>();
 
   return c.json({
-    data: rows.results.map((row) => formatDeal(row, user.id)),
+    data: await hydrateDealsWithRatings(db, rows.results, user.id),
   });
 });
 
@@ -377,13 +475,16 @@ app.post('/', async (c) => {
 
   const buyRequest = await db
     .prepare(
-      'SELECT id, buyer_user_id, product_id, needed_to, status FROM buy_requests WHERE id = ?'
+      'SELECT id, buyer_user_id, product_id, quantity_required, max_price_lkr_cents, auto_approve, needed_to, status FROM buy_requests WHERE id = ?'
     )
     .bind(buyRequestId)
     .first<{
       id: string;
       buyer_user_id: string;
       product_id: string;
+      quantity_required: number;
+      max_price_lkr_cents: number;
+      auto_approve: number;
       needed_to: string;
       status: string;
     }>();
@@ -554,7 +655,17 @@ app.post('/', async (c) => {
   const dealId = `deal_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const sellerConfirmedAt = user.id === sellOffer.seller_user_id ? now : null;
-  const buyerConfirmedAt = user.id === buyRequest.buyer_user_id ? now : null;
+  const maxBuyerBudgetCents = Math.round(quantity * buyRequest.max_price_lkr_cents);
+  const shouldAutoApproveBuyer =
+    user.id === sellOffer.seller_user_id &&
+    buyRequest.auto_approve === 1 &&
+    unitPriceCents <= buyRequest.max_price_lkr_cents &&
+    settlement.buyer_total_due_cents <= maxBuyerBudgetCents &&
+    quantity <= buyRequest.quantity_required;
+  const buyerConfirmedAt =
+    user.id === buyRequest.buyer_user_id || shouldAutoApproveBuyer ? now : null;
+  const initialStatus: DealStatus =
+    sellerConfirmedAt && buyerConfirmedAt && !transporterUserId ? 'confirmed' : 'proposed';
   const pickupCode = generateHandoffCode();
   const deliveryCode = generateHandoffCode();
 
@@ -567,7 +678,7 @@ app.post('/', async (c) => {
         transport_fee_lkr_cents, transport_fee_payer, pickup_ds_id, dropoff_ds_id,
         seller_confirmed_at, buyer_confirmed_at, transporter_confirmed_at,
         status, pickup_code, delivery_code, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'proposed', ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       dealId,
@@ -589,6 +700,7 @@ app.post('/', async (c) => {
       dropoffDsId,
       sellerConfirmedAt,
       buyerConfirmedAt,
+      initialStatus,
       pickupCode,
       deliveryCode,
       notes,
@@ -598,7 +710,8 @@ app.post('/', async (c) => {
     .run();
 
   const created = await fetchHydratedDeal(db, dealId);
-  return c.json({ data: formatDeal(created!, user.id) }, 201);
+  const [hydrated] = await hydrateDealsWithRatings(db, [created!], user.id);
+  return c.json({ data: hydrated }, 201);
 });
 
 // POST /api/deals/:id/confirm
@@ -655,7 +768,8 @@ app.post('/:id/confirm', async (c) => {
   }
 
   const updated = await fetchHydratedDeal(db, deal.id);
-  return c.json({ data: formatDeal(updated!, user.id) });
+  const [hydrated] = await hydrateDealsWithRatings(db, [updated!], user.id);
+  return c.json({ data: hydrated });
 });
 
 // POST /api/deals/:id/pickup
@@ -745,7 +859,8 @@ app.post('/:id/pickup', async (c) => {
   }
 
   const updated = await fetchHydratedDeal(db, deal.id);
-  return c.json({ data: formatDeal(updated!, user.id) });
+  const [hydrated] = await hydrateDealsWithRatings(db, [updated!], user.id);
+  return c.json({ data: hydrated });
 });
 
 // POST /api/deals/:id/deliver
@@ -849,7 +964,8 @@ app.post('/:id/deliver', async (c) => {
   }
 
   const updated = await fetchHydratedDeal(db, deal.id);
-  return c.json({ data: formatDeal(updated!, user.id) });
+  const [hydrated] = await hydrateDealsWithRatings(db, [updated!], user.id);
+  return c.json({ data: hydrated });
 });
 
 // POST /api/deals/:id/cancel
@@ -900,7 +1016,125 @@ app.post('/:id/cancel', async (c) => {
   }
 
   const updated = await fetchHydratedDeal(db, deal.id);
-  return c.json({ data: formatDeal(updated!, user.id) });
+  const [hydrated] = await hydrateDealsWithRatings(db, [updated!], user.id);
+  return c.json({ data: hydrated });
+});
+
+// POST /api/deals/:id/rate
+app.post('/:id/rate', async (c) => {
+  const user = c.get('user')!;
+  const db = c.env.DB;
+  const deal = await fetchHydratedDeal(db, c.req.param('id'));
+  if (!deal) {
+    return c.json({ error: { code: 'NOT_FOUND', message: 'Trade deal not found.' } }, 404);
+  }
+  if (!isParticipant(deal, user.id)) {
+    return c.json({ error: { code: 'FORBIDDEN', message: 'Access denied.' } }, 403);
+  }
+  if (deal.status !== 'delivered') {
+    return c.json(
+      { error: { code: 'CONFLICT', message: 'Only delivered deals can be rated.' } },
+      409
+    );
+  }
+
+  const body = await parseJsonBody(c.req.raw);
+  if (!body) {
+    return c.json(validationError({ body: 'Invalid JSON request body.' }), 400);
+  }
+
+  const rateeUserId = typeof body.ratee_user_id === 'string' ? body.ratee_user_id.trim() : '';
+  const score = typeof body.score === 'number' ? body.score : Number(body.score);
+  const commentRaw = typeof body.comment === 'string' ? body.comment.trim() : '';
+
+  if (!rateeUserId) {
+    return c.json(validationError({ ratee_user_id: 'Participant to rate is required.' }), 400);
+  }
+  if (rateeUserId === user.id) {
+    return c.json(validationError({ ratee_user_id: 'You cannot rate yourself.' }), 400);
+  }
+
+  let rateeRole: 'seller' | 'buyer' | 'transporter' | null = null;
+  if (rateeUserId === deal.seller_user_id) rateeRole = 'seller';
+  else if (rateeUserId === deal.buyer_user_id) rateeRole = 'buyer';
+  else if (deal.transporter_user_id && rateeUserId === deal.transporter_user_id) {
+    rateeRole = 'transporter';
+  }
+  if (!rateeRole) {
+    return c.json(
+      validationError({
+        ratee_user_id: 'Selected user is not a counterparty on this deal.',
+      }),
+      400
+    );
+  }
+
+  if (!Number.isInteger(score) || score < 1 || score > 5) {
+    return c.json(
+      validationError({ score: 'Rating score must be a whole number from 1 to 5.' }),
+      400
+    );
+  }
+
+  if (commentRaw.length > 240) {
+    return c.json(validationError({ comment: 'Comment must be 240 characters or fewer.' }), 400);
+  }
+
+  const existing = await db
+    .prepare(
+      `SELECT id FROM trade_ratings WHERE deal_id = ? AND rater_user_id = ? AND ratee_user_id = ?`
+    )
+    .bind(deal.id, user.id, rateeUserId)
+    .first<{ id: string }>();
+  if (existing) {
+    return c.json(
+      {
+        error: {
+          code: 'CONFLICT',
+          message: 'You have already rated this participant for this deal.',
+        },
+      },
+      409
+    );
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO trade_ratings (id, deal_id, rater_user_id, ratee_user_id, ratee_role, score, comment, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        `rating_${crypto.randomUUID()}`,
+        deal.id,
+        user.id,
+        rateeUserId,
+        rateeRole,
+        score,
+        commentRaw.length > 0 ? commentRaw : null,
+        now
+      )
+      .run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.toUpperCase().includes('UNIQUE')) {
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'You have already rated this participant for this deal.',
+          },
+        },
+        409
+      );
+    }
+    throw err;
+  }
+
+  const updated = await fetchHydratedDeal(db, deal.id);
+  const [hydrated] = await hydrateDealsWithRatings(db, [updated!], user.id);
+  return c.json({ data: hydrated }, 201);
 });
 
 export default app;

@@ -1436,6 +1436,14 @@ export default function MarketplacePage({ active, onCreateIntent, onManageListin
               onSelectProduct={(productId) =>
                 applyImmediateFilters({ product: productId, selectedVarieties: [] })
               }
+              onSelectPool={(productId, dsId) =>
+                applyImmediateFilters({
+                  product: productId,
+                  selectedVarieties: [],
+                  dsIds: [dsId],
+                  listingMode: 'buy',
+                })
+              }
             />
           )}
 

@@ -23,10 +23,17 @@ type Props = {
   board: MarketPriceBoard;
   onSelectDistrict: (dsIds: string[]) => void;
   onSelectProduct: (productId: string) => void;
+  onSelectPool?: (productId: string, dsId: string) => void;
 };
 
-export default function MarketPriceBoard({ board, onSelectDistrict, onSelectProduct }: Props) {
+export default function MarketPriceBoard({
+  board,
+  onSelectDistrict,
+  onSelectProduct,
+  onSelectPool,
+}: Props) {
   const { scope, summary, by_district: byDistrict, by_product: byProduct } = board;
+  const demandPools = board.demand_pools ?? [];
   const title = scope.product_name
     ? `${scope.product_name} — Area Price Board`
     : 'Sri Lanka Live Market — Area Price Board';
@@ -161,6 +168,47 @@ export default function MarketPriceBoard({ board, onSelectDistrict, onSelectProd
                 </button>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {demandPools.length > 0 && (
+        <div className="demand-pools-section" aria-label="Neighborhood demand pools">
+          <div className="price-board-section-title">
+            <span>Neighborhood Demand Pools</span>
+            <span className="price-board-hint">Grouped local demand for farmers &amp; lorries</span>
+          </div>
+          <div className="demand-pool-grid">
+            {demandPools.map((pool) => (
+              <button
+                key={`${pool.product_id}::${pool.ds_id}`}
+                type="button"
+                className="demand-pool-row"
+                onClick={() =>
+                  onSelectPool
+                    ? onSelectPool(pool.product_id, pool.ds_id)
+                    : onSelectDistrict([pool.ds_id])
+                }
+              >
+                <div className="demand-pool-head">
+                  <span className="demand-pool-title">{pool.product_name_en}</span>
+                  <span className="demand-pool-qty">{formatQty(pool.total_qty, pool.unit)}</span>
+                </div>
+                <span className="demand-pool-area">
+                  <MapPin size={13} aria-hidden="true" />
+                  {pool.ds_name}, {pool.district_name}
+                </span>
+                <span className="demand-pool-meta">
+                  {pool.buyer_count} buyer{pool.buyer_count === 1 ? '' : 's'} · {pool.request_count}{' '}
+                  order{pool.request_count === 1 ? '' : 's'}
+                  {pool.standing_count > 0 ? ` · ${pool.standing_count} standing` : ''}
+                </span>
+                <span className="demand-pool-price">
+                  Avg {formatMoney(pool.weighted_avg_bid_lkr_cents)} · Up to{' '}
+                  {formatMoney(pool.max_bid_lkr_cents)} / {pool.unit}
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       )}

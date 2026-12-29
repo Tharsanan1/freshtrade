@@ -35,11 +35,13 @@ test('desktop Area Price Board shows live district asks/bids and filters listing
 
   const board = page.getByTestId('market-price-board');
   await expect(board).toBeVisible();
-  await expect(board.getByText('Galle')).toBeVisible();
-  await expect(board.getByText('Colombo')).toBeVisible();
-  await expect(board.getByText('Jaffna')).toBeVisible();
+  const districtGrid = board.locator('.price-board-district-grid');
+  await expect(districtGrid.getByText('Galle')).toBeVisible();
+  await expect(districtGrid.getByText('Colombo')).toBeVisible();
+  await expect(districtGrid.getByText('Jaffna')).toBeVisible();
+  await expect(board.getByText('Neighborhood Demand Pools')).toBeVisible();
 
-  await board.getByRole('button', { name: /galle/i }).click();
+  await districtGrid.getByRole('button', { name: /galle/i }).click();
   await expect(page.getByText(/location:/i)).toBeVisible();
   await expect(page.locator('.marketplace-list-item').first()).toBeVisible();
 });
@@ -108,4 +110,51 @@ test('full 3-way trade deal lifecycle completes and moves into Past trades', asy
   await expect(pastDeals).toBeVisible();
   await pastDeals.locator('summary').click();
   await expect(pastDeals).toContainText('Delivered & Settled');
+
+  // 6. Buyer rates the seller 5 stars after delivery
+  await pastDeals.getByRole('button', { name: /rate test seller 5 out of 5 stars/i }).click();
+  const sellerRatingForm = pastDeals
+    .getByLabel(/rating comment for test seller/i)
+    .locator('xpath=ancestor::form');
+  await sellerRatingForm.getByRole('button', { name: /submit rating/i }).click();
+  await expect(pastDeals).toContainText('Rated 5★');
+});
+
+test('buyer configures a daily standing order with auto-approve and persists badges', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  await devLogin(page, 'user_buyer');
+  await openWorkspace(page, 'Buy');
+
+  const card = page.locator('.card').filter({ hasText: 'Need King Coconuts' }).first();
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: /^edit$/i }).click();
+
+  const dialog = page.getByRole('dialog', { name: /edit buyer request/i });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/order frequency/i).selectOption('daily');
+  await dialog.getByLabel(/auto-approve matching deals/i).check();
+  await dialog.getByRole('button', { name: /save changes/i }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect(card).toContainText('Daily');
+  await expect(card).toContainText('Auto-approve');
+
+  // Verify persistence across reload
+  await page.reload();
+  await openWorkspace(page, 'Buy');
+  const reloadedCard = page.locator('.card').filter({ hasText: 'Need King Coconuts' }).first();
+  await expect(reloadedCard).toContainText('Daily');
+  await expect(reloadedCard).toContainText('Auto-approve');
+
+  // Reset back to defaults so subsequent E2E tests stay clean
+  await reloadedCard.getByRole('button', { name: /^edit$/i }).click();
+  const resetDialog = page.getByRole('dialog', { name: /edit buyer request/i });
+  await resetDialog.getByLabel(/order frequency/i).selectOption('one_time');
+  await resetDialog.getByLabel(/auto-approve matching deals/i).uncheck();
+  await resetDialog.getByRole('button', { name: /save changes/i }).click();
+  await expect(resetDialog).toBeHidden();
 });

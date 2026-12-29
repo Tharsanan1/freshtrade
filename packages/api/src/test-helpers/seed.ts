@@ -981,6 +981,8 @@ export async function seedTestData(db: D1Database) {
 
 export async function clearTestData(db: D1Database) {
   const tables = [
+    'trade_ratings',
+    'trade_deals',
     'transport_service_via_ds',
     'transport_service_dropoff_ds',
     'transport_service_pickup_ds',

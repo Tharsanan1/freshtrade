@@ -486,4 +486,289 @@ describe('Trade deals API (/api/deals)', () => {
     );
     expect(expiredOfferRes.status).toBe(409);
   });
+
+  test('auto-approves matching buyer requests within max price and quantity', async () => {
+    const sellerCookie = await loginAs(testDb, 'user_seller');
+
+    await testDb
+      .prepare('UPDATE buy_requests SET recurrence = ?, auto_approve = 1 WHERE id = ?')
+      .bind('daily', 'request_coconut_2')
+      .run();
+
+    // Direct deal within max_price (1100) and qty (20) starts confirmed!
+    const directAuto = await app.request(
+      '/api/deals',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sellerCookie },
+        body: JSON.stringify({
+          sell_offer_id: 'offer_coconut_1',
+          buy_request_id: 'request_coconut_2',
+          quantity: 5,
+          unit_price_lkr_cents: 1000,
+        }),
+      },
+      envFor(testDb)
+    );
+    expect(directAuto.status).toBe(201);
+    const directData = (await directAuto.json()) as {
+      data: {
+        id: string;
+        status: string;
+        buyer_auto_approved: boolean;
+        buyer_confirmed_at: string | null;
+      };
+    };
+    expect(directData.data.status).toBe('confirmed');
+    expect(directData.data.buyer_auto_approved).toBe(true);
+    expect(directData.data.buyer_confirmed_at).toBeTruthy();
+
+    await app.request(
+      `/api/deals/${directData.data.id}/cancel`,
+      { method: 'POST', headers: { Cookie: sellerCookie } },
+      envFor(testDb)
+    );
+
+    // 3-way deal within total budget (5 * 1000 + 500 = 5500 <= 5 * 1100) auto-confirms buyer only
+    const threeWayAuto = await app.request(
+      '/api/deals',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sellerCookie },
+        body: JSON.stringify({
+          sell_offer_id: 'offer_coconut_1',
+          buy_request_id: 'request_coconut_2',
+          transport_service_id: 'transport_galle_colombo',
+          quantity: 5,
+          unit_price_lkr_cents: 1000,
+          transport_fee_lkr_cents: 500,
+          transport_fee_payer: 'buyer',
+        }),
+      },
+      envFor(testDb)
+    );
+    expect(threeWayAuto.status).toBe(201);
+    const threeWayData = (await threeWayAuto.json()) as {
+      data: {
+        id: string;
+        status: string;
+        buyer_auto_approved: boolean;
+        buyer_confirmed_at: string | null;
+        transporter_confirmed_at: string | null;
+      };
+    };
+    expect(threeWayData.data.status).toBe('proposed');
+    expect(threeWayData.data.buyer_auto_approved).toBe(true);
+    expect(threeWayData.data.buyer_confirmed_at).toBeTruthy();
+    expect(threeWayData.data.transporter_confirmed_at).toBeNull();
+
+    await app.request(
+      `/api/deals/${threeWayData.data.id}/cancel`,
+      { method: 'POST', headers: { Cookie: sellerCookie } },
+      envFor(testDb)
+    );
+
+    // 3-way deal whose buyer-paid transport fee pushes total over budget (6000 > 5500) does NOT auto-approve
+    const threeWayOverBudget = await app.request(
+      '/api/deals',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sellerCookie },
+        body: JSON.stringify({
+          sell_offer_id: 'offer_coconut_1',
+          buy_request_id: 'request_coconut_2',
+          transport_service_id: 'transport_galle_colombo',
+          quantity: 5,
+          unit_price_lkr_cents: 1100,
+          transport_fee_lkr_cents: 500,
+          transport_fee_payer: 'buyer',
+        }),
+      },
+      envFor(testDb)
+    );
+    expect(threeWayOverBudget.status).toBe(201);
+    const overBudgetData = (await threeWayOverBudget.json()) as {
+      data: {
+        id: string;
+        status: string;
+        buyer_auto_approved: boolean;
+        buyer_confirmed_at: string | null;
+      };
+    };
+    expect(overBudgetData.data.status).toBe('proposed');
+    expect(overBudgetData.data.buyer_auto_approved).toBe(false);
+    expect(overBudgetData.data.buyer_confirmed_at).toBeNull();
+
+    await app.request(
+      `/api/deals/${overBudgetData.data.id}/cancel`,
+      { method: 'POST', headers: { Cookie: sellerCookie } },
+      envFor(testDb)
+    );
+
+    // Above buyer max price does NOT auto-approve
+    const aboveBudget = await app.request(
+      '/api/deals',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sellerCookie },
+        body: JSON.stringify({
+          sell_offer_id: 'offer_coconut_1',
+          buy_request_id: 'request_coconut_2',
+          quantity: 5,
+          unit_price_lkr_cents: 1200,
+        }),
+      },
+      envFor(testDb)
+    );
+    expect(aboveBudget.status).toBe(201);
+    const aboveData = (await aboveBudget.json()) as {
+      data: {
+        status: string;
+        buyer_auto_approved: boolean;
+        buyer_confirmed_at: string | null;
+      };
+    };
+    expect(aboveData.data.status).toBe('proposed');
+    expect(aboveData.data.buyer_auto_approved).toBe(false);
+    expect(aboveData.data.buyer_confirmed_at).toBeNull();
+  });
+
+  test('enforces verified post-delivery ratings and aggregates party summaries', async () => {
+    const sellerCookie = await loginAs(testDb, 'user_seller');
+    const buyerCookie = await loginAs(testDb, 'user_buyer');
+    const transporterCookie = await loginAs(testDb, 'user_transporter');
+
+    const createRes = await app.request(
+      '/api/deals',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sellerCookie },
+        body: JSON.stringify({
+          sell_offer_id: 'offer_coconut_1',
+          buy_request_id: 'request_coconut_2',
+          transport_service_id: 'transport_galle_colombo',
+          quantity: 5,
+          unit_price_lkr_cents: 1000,
+          transport_fee_lkr_cents: 500,
+          transport_fee_payer: 'buyer',
+        }),
+      },
+      envFor(testDb)
+    );
+    const dealId = ((await createRes.json()) as { data: { id: string } }).data.id;
+
+    // Cannot rate before delivery -> 409
+    const earlyRate = await app.request(
+      `/api/deals/${dealId}/rate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: buyerCookie },
+        body: JSON.stringify({ ratee_user_id: 'user_seller', score: 5 }),
+      },
+      envFor(testDb)
+    );
+    expect(earlyRate.status).toBe(409);
+
+    // Complete 3-way deal via direct party handovers
+    await app.request(
+      `/api/deals/${dealId}/confirm`,
+      { method: 'POST', headers: { Cookie: buyerCookie } },
+      envFor(testDb)
+    );
+    await app.request(
+      `/api/deals/${dealId}/confirm`,
+      { method: 'POST', headers: { Cookie: transporterCookie } },
+      envFor(testDb)
+    );
+    await app.request(
+      `/api/deals/${dealId}/pickup`,
+      { method: 'POST', headers: { Cookie: sellerCookie } },
+      envFor(testDb)
+    );
+    await app.request(
+      `/api/deals/${dealId}/deliver`,
+      { method: 'POST', headers: { Cookie: buyerCookie } },
+      envFor(testDb)
+    );
+
+    // Self-rate and out-of-range scores rejected with 400
+    const selfRate = await app.request(
+      `/api/deals/${dealId}/rate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: buyerCookie },
+        body: JSON.stringify({ ratee_user_id: 'user_buyer', score: 5 }),
+      },
+      envFor(testDb)
+    );
+    expect(selfRate.status).toBe(400);
+
+    for (const badScore of [0, 6]) {
+      const badRes = await app.request(
+        `/api/deals/${dealId}/rate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: buyerCookie },
+          body: JSON.stringify({ ratee_user_id: 'user_seller', score: badScore }),
+        },
+        envFor(testDb)
+      );
+      expect(badRes.status).toBe(400);
+    }
+
+    // Valid ratings for seller and transporter
+    const rateSeller = await app.request(
+      `/api/deals/${dealId}/rate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: buyerCookie },
+        body: JSON.stringify({
+          ratee_user_id: 'user_seller',
+          score: 5,
+          comment: 'Fresh coconuts',
+        }),
+      },
+      envFor(testDb)
+    );
+    expect(rateSeller.status).toBe(201);
+    const ratedSellerBody = (await rateSeller.json()) as {
+      data: {
+        party_ratings: { seller: { avg: number; count: number } | null };
+        my_ratings: Array<{ ratee_user_id: string; score: number }>;
+      };
+    };
+    expect(ratedSellerBody.data.party_ratings.seller).toEqual({ avg: 5, count: 1 });
+    expect(ratedSellerBody.data.my_ratings).toEqual([
+      expect.objectContaining({ ratee_user_id: 'user_seller', score: 5 }),
+    ]);
+
+    const rateTransporter = await app.request(
+      `/api/deals/${dealId}/rate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: buyerCookie },
+        body: JSON.stringify({ ratee_user_id: 'user_transporter', score: 4 }),
+      },
+      envFor(testDb)
+    );
+    expect(rateTransporter.status).toBe(201);
+    const ratedTransBody = (await rateTransporter.json()) as {
+      data: {
+        party_ratings: { transporter: { avg: number; count: number } | null };
+      };
+    };
+    expect(ratedTransBody.data.party_ratings.transporter).toEqual({ avg: 4, count: 1 });
+
+    // Duplicate rating rejected with 409
+    const dupRate = await app.request(
+      `/api/deals/${dealId}/rate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: buyerCookie },
+        body: JSON.stringify({ ratee_user_id: 'user_seller', score: 3 }),
+      },
+      envFor(testDb)
+    );
+    expect(dupRate.status).toBe(409);
+  });
 });
