@@ -529,7 +529,7 @@ describe('Trade deals API (/api/deals)', () => {
       envFor(testDb)
     );
 
-    // 3-way deal auto-confirms buyer only, still waiting on transporter
+    // 3-way deal within total budget (5 * 1000 + 500 = 5500 <= 5 * 1100) auto-confirms buyer only
     const threeWayAuto = await app.request(
       '/api/deals',
       {
@@ -540,7 +540,7 @@ describe('Trade deals API (/api/deals)', () => {
           buy_request_id: 'request_coconut_2',
           transport_service_id: 'transport_galle_colombo',
           quantity: 5,
-          unit_price_lkr_cents: 1100,
+          unit_price_lkr_cents: 1000,
           transport_fee_lkr_cents: 500,
           transport_fee_payer: 'buyer',
         }),
@@ -564,6 +564,43 @@ describe('Trade deals API (/api/deals)', () => {
 
     await app.request(
       `/api/deals/${threeWayData.data.id}/cancel`,
+      { method: 'POST', headers: { Cookie: sellerCookie } },
+      envFor(testDb)
+    );
+
+    // 3-way deal whose buyer-paid transport fee pushes total over budget (6000 > 5500) does NOT auto-approve
+    const threeWayOverBudget = await app.request(
+      '/api/deals',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: sellerCookie },
+        body: JSON.stringify({
+          sell_offer_id: 'offer_coconut_1',
+          buy_request_id: 'request_coconut_2',
+          transport_service_id: 'transport_galle_colombo',
+          quantity: 5,
+          unit_price_lkr_cents: 1100,
+          transport_fee_lkr_cents: 500,
+          transport_fee_payer: 'buyer',
+        }),
+      },
+      envFor(testDb)
+    );
+    expect(threeWayOverBudget.status).toBe(201);
+    const overBudgetData = (await threeWayOverBudget.json()) as {
+      data: {
+        id: string;
+        status: string;
+        buyer_auto_approved: boolean;
+        buyer_confirmed_at: string | null;
+      };
+    };
+    expect(overBudgetData.data.status).toBe('proposed');
+    expect(overBudgetData.data.buyer_auto_approved).toBe(false);
+    expect(overBudgetData.data.buyer_confirmed_at).toBeNull();
+
+    await app.request(
+      `/api/deals/${overBudgetData.data.id}/cancel`,
       { method: 'POST', headers: { Cookie: sellerCookie } },
       envFor(testDb)
     );

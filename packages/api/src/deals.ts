@@ -655,10 +655,12 @@ app.post('/', async (c) => {
   const dealId = `deal_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const sellerConfirmedAt = user.id === sellOffer.seller_user_id ? now : null;
+  const maxBuyerBudgetCents = Math.round(quantity * buyRequest.max_price_lkr_cents);
   const shouldAutoApproveBuyer =
     user.id === sellOffer.seller_user_id &&
     buyRequest.auto_approve === 1 &&
     unitPriceCents <= buyRequest.max_price_lkr_cents &&
+    settlement.buyer_total_due_cents <= maxBuyerBudgetCents &&
     quantity <= buyRequest.quantity_required;
   const buyerConfirmedAt =
     user.id === buyRequest.buyer_user_id || shouldAutoApproveBuyer ? now : null;
@@ -1097,22 +1099,38 @@ app.post('/:id/rate', async (c) => {
   }
 
   const now = new Date().toISOString();
-  await db
-    .prepare(
-      `INSERT INTO trade_ratings (id, deal_id, rater_user_id, ratee_user_id, ratee_role, score, comment, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .bind(
-      `rating_${crypto.randomUUID()}`,
-      deal.id,
-      user.id,
-      rateeUserId,
-      rateeRole,
-      score,
-      commentRaw.length > 0 ? commentRaw : null,
-      now
-    )
-    .run();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO trade_ratings (id, deal_id, rater_user_id, ratee_user_id, ratee_role, score, comment, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        `rating_${crypto.randomUUID()}`,
+        deal.id,
+        user.id,
+        rateeUserId,
+        rateeRole,
+        score,
+        commentRaw.length > 0 ? commentRaw : null,
+        now
+      )
+      .run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.toUpperCase().includes('UNIQUE')) {
+      return c.json(
+        {
+          error: {
+            code: 'CONFLICT',
+            message: 'You have already rated this participant for this deal.',
+          },
+        },
+        409
+      );
+    }
+    throw err;
+  }
 
   const updated = await fetchHydratedDeal(db, deal.id);
   const [hydrated] = await hydrateDealsWithRatings(db, [updated!], user.id);
